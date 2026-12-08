@@ -5,13 +5,14 @@ import { settle } from './engine/score';
 import { Card, EvaluatedHand, GameConfig } from './engine/types';
 
 export type Phase = 'lobby' | 'playing' | 'result';
-export type ActionType = 'swapHand' | 'swapCommunity' | 'pass';
+export type ActionType = 'swapHand' | 'swapHandAccept' | 'swapCommunity' | 'pass';
 export type StateReason =
   | 'created'
   | 'joined'
   | 'resumed'
   | 'start'
   | 'pass'
+  | 'swapHandOffer'
   | 'swapHand'
   | 'swapCommunity'
   | 'leave'
@@ -44,6 +45,8 @@ export interface Room {
   passStreak: number;
   nextDealerId: string | null;
   swapLog: SwapEntry[];
+  /** 已抽出、等待本人收下或放弃的候选手牌 */
+  pendingSwap: { playerId: string; card: Card } | null;
   createdAt: number;
   lastActivity: number;
 }
@@ -84,6 +87,8 @@ export interface StatePayload {
   canStart: boolean;
   players: PlayerView[];
   swapLog: SwapEntry[];
+  /** 仅发给抽牌本人：待收下的候选牌 */
+  offeredCard: Card | null;
 }
 
 export interface ResultRow {
@@ -197,6 +202,7 @@ export function createRoom(
     passStreak: 0,
     nextDealerId: null,
     swapLog: [],
+    pendingSwap: null,
     createdAt: Date.now(),
     lastActivity: Date.now(),
   };
@@ -208,10 +214,30 @@ export function addBot(room: Room, playerId: string): StartResult {
   if (room.phase !== 'lobby') return { ok: false, error: '开局后不能再加机器人' };
   if (playerId !== room.hostId) return { ok: false, error: '只有建房的人能加机器人' };
   if (room.players.length >= MAX_PLAYERS) return { ok: false, error: '房间满了' };
-  const n = room.players.filter((p) => p.isBot).length + 1;
+  let n = room.players.filter((p) => p.isBot).length + 1;
+  while (room.players.some((p) => p.name === `Bot${n}`)) n += 1;
   room.players.push(newPlayer(`Bot${n}`, true));
   room.lastActivity = Date.now();
   return { ok: true };
+}
+
+export type RemoveResult =
+  | { ok: true; removed: ServerPlayer }
+  | { ok: false; error: string };
+
+/** 房主在开局前移出一个人（真人或机器人）；不指定具体人时移出最后加进来的机器人 */
+export function removePlayer(room: Room, hostId: string, rawTargetId?: unknown): RemoveResult {
+  if (hostId !== room.hostId) return { ok: false, error: '只有房主能移出玩家' };
+  if (room.phase !== 'lobby') return { ok: false, error: '开局后不能再移出玩家' };
+  const targetId = rawTargetId ? String(rawTargetId) : '';
+  const target = targetId
+    ? room.players.find((p) => p.id === targetId)
+    : [...room.players].reverse().find((p) => p.isBot);
+  if (!target) return { ok: false, error: targetId ? '这个人已经不在房间里了' : '没有机器人可以减' };
+  if (target.id === hostId) return { ok: false, error: '不能移出自己' };
+  room.players.splice(room.players.indexOf(target), 1);
+  room.lastActivity = Date.now();
+  return { ok: true, removed: target };
 }
 
 export function joinRoom(
@@ -237,6 +263,7 @@ export function leaveRoom(room: Room, playerId: string): LeaveResult {
   const idx = room.players.findIndex((p) => p.id === playerId);
   if (idx < 0) return { ok: false, error: '你不在房间里' };
   const left = room.players[idx];
+  if (room.pendingSwap?.playerId === playerId) room.pendingSwap = null;
   const before = activePlayers(room);
   const successor =
     before[(before.findIndex((p) => p.id === playerId) + 1) % before.length]?.id ?? before[0]?.id;
@@ -288,6 +315,7 @@ function deal(room: Room): void {
   room.deck = new Deck();
   resetCircle(room);
   room.swapLog = [];
+  room.pendingSwap = null;
   room.players.forEach((p) => {
     p.holeCard = null;
     p.swapHandCount = 0;
@@ -336,13 +364,23 @@ export function applyAction(room: Room, playerId: string, rawType: unknown): Act
   const type = rawType as ActionType;
   if (room.phase !== 'playing') return { ok: false, error: '现在不能行动' };
   if (room.currentPlayerId !== playerId) return { ok: false, error: '还没轮到你' };
-  if (type !== 'swapHand' && type !== 'swapCommunity' && type !== 'pass') {
+  if (
+    type !== 'swapHand' &&
+    type !== 'swapHandAccept' &&
+    type !== 'swapCommunity' &&
+    type !== 'pass'
+  ) {
     return { ok: false, error: '未知动作' };
   }
   const player = findPlayer(room, playerId);
   if (!player) return { ok: false, error: '玩家不在房间' };
 
   room.lastActivity = Date.now();
+
+  // 抽到候选牌后必须先收下，才能继续其他行动
+  if (room.pendingSwap?.playerId === playerId && type !== 'swapHandAccept') {
+    return { ok: false, error: '先收下刚抽到的牌' };
+  }
 
   if (type === 'pass') {
     player.passed = true;
@@ -357,21 +395,43 @@ export function applyAction(room: Room, playerId: string, rawType: unknown): Act
     return { ok: true, ended: false };
   }
 
-  const before = type === 'swapHand' ? player.holeCard : room.communityCard;
-  const drawn = room.deck.draw();
   if (type === 'swapHand') {
+    // 只抽一张候选牌交给本人查看，此时不换手牌、不罚酒、不动一圈进度
+    room.pendingSwap = { playerId, card: room.deck.draw() };
+    return { ok: true, ended: false };
+  }
+
+  if (type === 'swapHandAccept') {
+    const offer = room.pendingSwap;
+    if (!offer || offer.playerId !== playerId) return { ok: false, error: '没有待收下的牌' };
+    room.pendingSwap = null;
+    const before = player.holeCard as Card;
+    player.holeCard = offer.card;
     player.drinks += room.config.base;
     player.swapHandCount += 1;
-    player.holeCard = drawn;
-  } else {
-    player.drinks += room.config.base * 2;
-    player.swapCommunityCount += 1;
-    room.communityCard = drawn;
+    room.swapLog.push({
+      playerId,
+      playerName: player.name,
+      type: 'swapHand',
+      before,
+      after: offer.card,
+    });
+    // 换牌后当前玩家继续说话，直到「过」；同时重置一圈进度
+    resetCircle(room);
+    room.currentPlayerId = playerId;
+    return { ok: true, ended: false };
   }
+
+  // 换底牌：即时罚酒、立即生效
+  const before = room.communityCard;
+  const drawn = room.deck.draw();
+  player.drinks += room.config.base * 2;
+  player.swapCommunityCount += 1;
+  room.communityCard = drawn;
   room.swapLog.push({
     playerId,
     playerName: player.name,
-    type,
+    type: 'swapCommunity',
     before: before as Card,
     after: drawn,
   });
@@ -476,6 +536,7 @@ export function buildState(room: Room, viewerId: string, reason: StateReason): S
     swapLog: room.swapLog.filter(
       (e) => e.type === 'swapCommunity' || e.playerId === viewerId
     ),
+    offeredCard: room.pendingSwap?.playerId === viewerId ? room.pendingSwap.card : null,
   };
 }
 

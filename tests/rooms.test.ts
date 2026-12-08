@@ -10,6 +10,7 @@ import {
   joinRoom,
   leaveRoom,
   nextRound,
+  removePlayer,
   startGame,
 } from '../server/rooms';
 
@@ -144,6 +145,7 @@ describe('换牌记录', () => {
     applyAction(room, b.id, 'swapCommunity');
     applyAction(room, b.id, 'pass');
     applyAction(room, a.id, 'swapHand');
+    applyAction(room, a.id, 'swapHandAccept');
 
     const forA = buildState(room, a.id, 'swapHand').swapLog;
     const forB = buildState(room, b.id, 'swapHand').swapLog;
@@ -156,5 +158,131 @@ describe('换牌记录', () => {
     expect(forA[0].after).toEqual(room.communityCard);
     expect(forA[0].before).not.toEqual(forA[0].after);
     expect(forA[1].after).toEqual(a.holeCard);
+  });
+});
+
+describe('换手牌两步：抽候选牌 → 收下/放弃', () => {
+  it('确认换手只抽候选牌，不换手牌、不罚酒、不记记录、不让步；候选牌只发给本人', () => {
+    const { room, player: a } = createRoom('A');
+    const b = add(room.id, 'B');
+    startGame(room, a.id);
+    const original = b.holeCard;
+
+    expect(applyAction(room, b.id, 'swapHand')).toEqual({ ok: true, ended: false });
+
+    expect(b.holeCard).toEqual(original);
+    expect(b.drinks).toBe(0);
+    expect(b.swapHandCount).toBe(0);
+    expect(room.swapLog).toHaveLength(0);
+    expect(room.currentPlayerId).toBe(b.id);
+    expect(room.passStreak).toBe(0);
+    expect(buildState(room, b.id, 'swapHandOffer').offeredCard).not.toBeNull();
+    expect(buildState(room, a.id, 'swapHandOffer').offeredCard).toBeNull();
+  });
+
+  it('候选牌未处理时只能收下，不能过、再抽或换底牌', () => {
+    const { room, player: a } = createRoom('A');
+    const b = add(room.id, 'B');
+    startGame(room, a.id);
+    expect(applyAction(room, b.id, 'swapHand').ok).toBe(true);
+
+    expect(applyAction(room, b.id, 'pass').ok).toBe(false);
+    expect(applyAction(room, b.id, 'swapHand').ok).toBe(false);
+    expect(applyAction(room, b.id, 'swapCommunity').ok).toBe(false);
+  });
+
+  it('收下候选牌才真正换牌、罚酒、记记录，并重置一圈进度', () => {
+    const { room, player: a } = createRoom('A');
+    const b = add(room.id, 'B');
+    const c = add(room.id, 'C');
+    const d = add(room.id, 'D');
+    startGame(room, a.id); // 发牌者 A，从 B 开始说话
+
+    applyAction(room, b.id, 'pass');
+    applyAction(room, c.id, 'pass');
+    // D 换手牌（走完两步）以重置进度，再过两轮回到 B
+    applyAction(room, d.id, 'swapHand');
+    applyAction(room, d.id, 'swapHandAccept');
+    applyAction(room, d.id, 'pass');
+    applyAction(room, a.id, 'pass');
+    expect(room.currentPlayerId).toBe(b.id);
+    expect(room.passStreak).toBe(2);
+
+    const original = b.holeCard;
+    expect(applyAction(room, b.id, 'swapHand').ok).toBe(true);
+    const offer = buildState(room, b.id, 'swapHandOffer').offeredCard!;
+    expect(applyAction(room, b.id, 'swapHandAccept')).toEqual({ ok: true, ended: false });
+
+    expect(b.holeCard).toEqual(offer);
+    expect(b.holeCard).not.toEqual(original);
+    expect(b.drinks).toBe(room.config.base);
+    expect(b.swapHandCount).toBe(1);
+    expect(room.swapLog).toHaveLength(2);
+    expect(room.swapLog[1]).toMatchObject({
+      playerId: b.id,
+      type: 'swapHand',
+      before: original,
+      after: offer,
+    });
+    expect(room.passStreak).toBe(0);
+    expect(room.currentPlayerId).toBe(b.id);
+    expect(buildState(room, b.id, 'swapHand').offeredCard).toBeNull();
+  });
+
+  it('没有候选牌时不能直接收下', () => {
+    const { room, player: a } = createRoom('A');
+    const b = add(room.id, 'B');
+    startGame(room, a.id);
+    expect(applyAction(room, b.id, 'swapHandAccept').ok).toBe(false);
+  });
+});
+
+describe('机器人增删与移出玩家', () => {
+  it('减一个只减机器人，减完再加不会重名', () => {
+    const { room, player: host } = createRoom('A');
+    expect(addBot(room, host.id).ok).toBe(true);
+    expect(addBot(room, host.id).ok).toBe(true);
+    expect(room.players.map((p) => p.name)).toEqual(['A', 'Bot1', 'Bot2']);
+
+    const res = removePlayer(room, host.id);
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.removed.name).toBe('Bot2');
+    expect(room.players.map((p) => p.name)).toEqual(['A', 'Bot1']);
+
+    expect(addBot(room, host.id).ok).toBe(true);
+    expect(room.players.map((p) => p.name)).toEqual(['A', 'Bot1', 'Bot2']);
+    expect(new Set(room.players.map((p) => p.name)).size).toBe(3);
+  });
+
+  it('没有机器人时减一个会报错', () => {
+    const { room, player: host } = createRoom('A');
+    const res = removePlayer(room, host.id);
+    expect(res).toMatchObject({ ok: false });
+  });
+
+  it('房主可以按 id 移出真人，剩下的人看到的状态里没有他', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    const c = add(room.id, 'C');
+
+    const res = removePlayer(room, host.id, b.id);
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.removed.id).toBe(b.id);
+    expect(findPlayer(room, b.id)).toBeUndefined();
+    expect(buildState(room, c.id, 'joined').players.map((p) => p.name)).toEqual(['A', 'C']);
+  });
+
+  it('只有房主能移出，且不能移出自己、开局后不能再移', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    const c = add(room.id, 'C');
+
+    expect(removePlayer(room, b.id, c.id).ok).toBe(false);
+    expect(removePlayer(room, host.id, host.id).ok).toBe(false);
+    expect(removePlayer(room, host.id, 'not-exist').ok).toBe(false);
+
+    startGame(room, host.id);
+    expect(removePlayer(room, host.id, b.id).ok).toBe(false);
+    expect(findPlayer(room, b.id)).toBeDefined();
   });
 });

@@ -52,6 +52,8 @@ export interface StatePayload {
   canStart: boolean;
   players: PlayerRow[];
   swapLog: SwapEntry[];
+  /** 仅发给抽牌本人：待收下的候选手牌 */
+  offeredCard: Card | null;
 }
 
 export interface ResultRow {

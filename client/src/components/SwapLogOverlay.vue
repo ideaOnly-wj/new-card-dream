@@ -27,46 +27,49 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
 <template>
   <div class="overlay log" :class="{ 'is-on': on }" role="dialog" aria-modal="true" aria-label="换牌记录">
     <div class="overlay__scrim" @click="close"></div>
-    <button type="button" class="overlay__close" aria-label="关闭记录" @click="close">×</button>
 
-    <div class="log__body">
-      <p class="overlay__eyebrow">本局换牌记录</p>
-      <h2 class="log__title">谁换了牌</h2>
+    <aside class="log__panel">
+      <button type="button" class="overlay__close" aria-label="关闭记录" @click="close">×</button>
 
-      <section class="log__group">
-        <h3>换底牌 · 全场可见 <span>{{ community.length }}</span></h3>
-        <p v-if="!community.length" class="log__empty">还没人换过底牌</p>
-        <ol v-else class="log__list">
-          <li v-for="(e, i) in community" :key="i">
-            <b>{{ e.playerName }}</b>
-            <span class="log__cards">
-              <PlayingCard :card="e.before" size="result" />
-              <i>→</i>
-              <PlayingCard :card="e.after" size="result" />
-            </span>
-          </li>
-        </ol>
-      </section>
+      <div class="log__body">
+        <p class="overlay__eyebrow">本局换牌记录</p>
+        <h2 class="log__title">谁换了牌</h2>
 
-      <section class="log__group">
-        <h3>换手牌 · 仅你可见 <span>{{ mine.length }}</span></h3>
-        <p v-if="!mine.length" class="log__empty">你还没换过手牌</p>
-        <ol v-else class="log__list">
-          <li v-for="(e, i) in mine" :key="i">
-            <b>你</b>
-            <span class="log__cards">
-              <PlayingCard :card="e.before" size="result" />
-              <i>→</i>
-              <PlayingCard :card="e.after" size="result" />
-            </span>
-          </li>
-        </ol>
-      </section>
-    </div>
+        <section class="log__group">
+          <h3>换底牌 · 全场可见 <span>{{ community.length }}</span></h3>
+          <p v-if="!community.length" class="log__empty">还没人换过底牌</p>
+          <ol v-else class="log__list">
+            <li v-for="(e, i) in community" :key="i">
+              <b>{{ e.playerName }}</b>
+              <span class="log__cards">
+                <PlayingCard :card="e.before" size="result" />
+                <i>→</i>
+                <PlayingCard :card="e.after" size="result" />
+              </span>
+            </li>
+          </ol>
+        </section>
 
-    <div class="log__foot">
-      <button type="button" class="btn btn--primary btn--block" @click="close">收起</button>
-      <p class="viewer__tip">点击空白处、按 Esc 也可收起</p>
-    </div>
+        <section class="log__group">
+          <h3>换手牌 · 仅你可见 <span>{{ mine.length }}</span></h3>
+          <p v-if="!mine.length" class="log__empty">你还没换过手牌</p>
+          <ol v-else class="log__list">
+            <li v-for="(e, i) in mine" :key="i">
+              <b>你</b>
+              <span class="log__cards">
+                <PlayingCard :card="e.before" size="result" />
+                <i>→</i>
+                <PlayingCard :card="e.after" size="result" />
+              </span>
+            </li>
+          </ol>
+        </section>
+      </div>
+
+      <div class="log__foot">
+        <button type="button" class="btn btn--primary btn--block" @click="close">收起</button>
+        <p class="viewer__tip">点击左侧空白处或按 Esc 可收起</p>
+      </div>
+    </aside>
   </div>
 </template>

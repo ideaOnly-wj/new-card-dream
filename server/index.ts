@@ -16,6 +16,7 @@ import {
   leaveRoom,
   markConnected,
   nextRound,
+  removePlayer,
   setConfig,
   startGame,
   sweepRooms,
@@ -213,6 +214,26 @@ io.on('connection', (socket) => {
     broadcastState(room, 'joined');
   });
 
+  // 减机器人 / 移出玩家：targetId 为空时是「减一个」机器人
+  socket.on('room:kick', ({ targetId } = {}) => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = removePlayer(room, data.playerId, targetId);
+    if (!res.ok) return fail(socket.id, res.error);
+    const { removed } = res;
+    if (!removed.isBot && removed.socketId) {
+      const target = io.sockets.sockets.get(removed.socketId);
+      if (target) {
+        target.leave(`room:${room.id}`);
+        target.emit('room:kicked', { message: '房主把你移出了房间' });
+        const bind = target.data as SocketBinding;
+        bind.roomId = undefined;
+        bind.playerId = undefined;
+      }
+    }
+    broadcastState(room, 'joined');
+  });
+
   socket.on('room:config', (config) => {
     const room = data.roomId ? findRoom(data.roomId) : undefined;
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
@@ -239,7 +260,7 @@ io.on('connection', (socket) => {
       broadcastResult(room);
       return;
     }
-    broadcastState(room, type as StateReason);
+    broadcastState(room, type === 'swapHand' ? 'swapHandOffer' : (type as StateReason));
   });
 
   socket.on('game:next', () => {

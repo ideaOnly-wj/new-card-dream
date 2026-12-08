@@ -6,7 +6,7 @@ import { Sound, haptic } from '../sound';
 import PlayingCard from './PlayingCard.vue';
 
 const props = defineProps<{ card: Card }>();
-const emit = defineEmits<{ (e: 'close', seen: boolean): void }>();
+const emit = defineEmits<{ (e: 'close'): void }>();
 
 const on = ref(false);
 const p = ref(0);
@@ -33,7 +33,7 @@ const cue = computed(() => {
   return '按住牌面，慢慢向下搓';
 });
 const hint = computed(() =>
-  done.value ? '这张牌归你了 · 收下后会自动遮住' : '搓到三成会自动翻开 · 中途松手不会消失'
+  done.value ? '收下即替换手牌并喝 1×基数' : '搓到三成会自动翻开 · 中途松手不会消失'
 );
 
 function finish(): void {
@@ -100,10 +100,10 @@ function up(): void {
   dragging.value = false;
 }
 
-function close(seen: boolean): void {
+function close(): void {
   if (closed) return;
   closed = true;
-  emit('close', seen || done.value);
+  emit('close');
 }
 
 function onKey(e: KeyboardEvent): void {
@@ -118,7 +118,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
 
 <template>
   <div class="overlay ritual" :class="{ 'is-on': on }" role="dialog" aria-modal="true" aria-label="搓开新手牌">
-    <div class="overlay__scrim" @click="close(false)"></div>
+    <div class="overlay__scrim"></div>
     <header class="ritual__head">
       <p class="overlay__eyebrow">换手牌 · 喝 1×基数</p>
       <h2 class="ritual__title">你的新牌</h2>
@@ -153,13 +153,12 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
       <p class="ritual__hint">{{ hint }}</p>
     </div>
     <footer class="ritual__foot">
-      <button v-if="done" type="button" class="btn btn--primary btn--block" @click="close(true)">
+      <button v-if="done" type="button" class="btn btn--primary btn--block" @click="close">
         收下这张牌
       </button>
       <div v-else class="ritual__row">
         <button type="button" class="btn btn--ghost btn--block" @click="autoReveal">直接翻开</button>
       </div>
-      <button type="button" class="ritual__mask" @click="close(false)">遮住并收起</button>
     </footer>
   </div>
 </template>

@@ -3,7 +3,7 @@ import { io } from 'socket.io-client';
 import { Card, GameConfig, Phase, PlayerRow, ResultPayload, StatePayload, SwapEntry } from './types';
 
 export type Screen = 'entry' | 'lobby' | 'table' | 'result';
-export type ActionType = 'swapHand' | 'swapCommunity' | 'pass';
+export type ActionType = 'swapHand' | 'swapHandAccept' | 'swapCommunity' | 'pass';
 
 const SESSION_KEY = 'card-dream-session';
 
@@ -81,7 +81,9 @@ export const S = reactive({
   showdown: false,
 
   pending: null as null | 'swapHand' | 'swapCommunity',
+  offeredCard: null as Card | null,
   handUnseen: false,
+  confirmLeave: false,
 
   soundOn: true,
   toast: '',
@@ -123,6 +125,7 @@ function applyState(p: StatePayload): void {
   S.canStart = p.canStart;
   S.players = p.players;
   S.swapLog = p.swapLog;
+  S.offeredCard = p.offeredCard;
   S.lastReason = p.reason;
   S.lastCommunity = prevCommunity;
   S.lastAction = { seq: S.lastAction.seq + 1, type: p.reason, at: Date.now() };
@@ -210,6 +213,13 @@ socket.on('room:error', (p: { message: string }) => {
   }
 });
 
+// 被房主移出房间：本地清干净，回进房页
+socket.on('room:kicked', (p: { message?: string } = {}) => {
+  toast(p.message || '你已被房主移出房间');
+  resetLocalRoom();
+  S.screen = 'entry';
+});
+
 export function finishShowdown(): void {
   S.showdown = false;
   S.screen = 'result';
@@ -227,6 +237,16 @@ export function createRoom(name: string): void {
 
 export function addBot(): void {
   socket.emit('room:bot');
+}
+
+/** 减一个机器人 */
+export function removeBot(): void {
+  socket.emit('room:kick', {});
+}
+
+/** 把某个玩家（真人或机器人）移出房间 */
+export function kickPlayer(targetId: string): void {
+  socket.emit('room:kick', { targetId });
 }
 
 export function joinRoom(name: string, roomId: string): void {
@@ -255,14 +275,26 @@ export function nextRound(): void {
   socket.emit('game:next');
 }
 
+export function askLeave(): void {
+  S.confirmLeave = true;
+}
+
 export function leaveRoom(): void {
+  S.confirmLeave = false;
   socket.emit('room:leave');
-  clearSession();
+  resetLocalRoom();
   S.screen = 'entry';
+}
+
+/** 清掉本地房间态（主动离开或被移出都走这里） */
+function resetLocalRoom(): void {
+  clearSession();
+  S.confirmLeave = false;
   S.roomId = '';
   S.playerId = '';
   S.players = [];
   S.swapLog = [];
+  S.offeredCard = null;
   S.community = null;
   S.myHand = null;
   S.spectating = false;
@@ -271,6 +303,12 @@ export function leaveRoom(): void {
   S.qrDataUrl = '';
   S.joinUrl = '';
   S.reconnecting = false;
+  S.phase = 'lobby';
+  S.hostId = '';
+  S.dealerId = '';
+  S.currentPlayerId = '';
+  S.passStreak = 0;
+  S.canStart = false;
 }
 
 /** 页面加载时尝试恢复上一次的房间，重连失败会自动回进房页 */

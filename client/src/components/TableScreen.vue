@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { cardName, cups } from '../cards';
 import { REDUCE, Sound, haptic } from '../sound';
-import { S, act, isMyTurn, leaveRoom, playerById, toast } from '../store';
+import { S, act, askLeave, isMyTurn, playerById, toast } from '../store';
 import { Card } from '../types';
 import CardViewer from './CardViewer.vue';
 import PlayingCard from './PlayingCard.vue';
@@ -34,7 +34,7 @@ const viewerOpen = ref(false);
 const logOpen = ref(false);
 const scratchOpen = ref(false);
 const scratchCard = ref<Card | null>(null);
-let resolveScratch: ((seen: boolean) => void) | null = null;
+let resolveScratch: (() => void) | null = null;
 
 const peekOn = ref(false);
 let holdTimer: number | undefined;
@@ -44,7 +44,9 @@ let peekActive = false;
 
 const currentPlayer = computed(() => playerById(S.currentPlayerId));
 const playingCount = computed(() => S.players.filter((p) => !p.spectating).length);
-const canAct = computed(() => isMyTurn() && !busy.value && !dealing.value && !S.pending);
+const canAct = computed(
+  () => isMyTurn() && !busy.value && !dealing.value && !S.pending && !S.offeredCard
+);
 const canView = computed(
   () =>
     S.screen === 'table' &&
@@ -81,8 +83,11 @@ const confirmInfo = computed(() => {
   const mult = S.pending === 'swapHand' ? 1 : 2;
   const label = S.pending === 'swapHand' ? '换手牌' : '换底牌';
   const note =
-    S.pending === 'swapHand' ? '换完仍由你说话，别忘了点「过」' : '全场底牌更新，本圈进度归零';
-  return { label, mult, note, cupsText: cups(S.config.base * mult) };
+    S.pending === 'swapHand'
+      ? '抽一张新牌搓开看过后收下，收下才换牌'
+      : '全场底牌更新，本圈进度归零';
+  const okText = S.pending === 'swapHand' ? '抽一张新牌' : `确认${label}`;
+  return { label, mult, note, okText, cupsText: cups(S.config.base * mult) };
 });
 
 const seatMeta = (p: { drinks: number; passed: boolean; swapHandCount: number; swapCommunityCount: number }) => {
@@ -316,30 +321,33 @@ async function runDeal(): Promise<void> {
   }
 }
 
-function openScratch(card: Card): Promise<boolean> {
+function openScratch(card: Card): Promise<void> {
   scratchCard.value = card;
   scratchOpen.value = true;
-  return new Promise<boolean>((resolve) => {
+  return new Promise<void>((resolve) => {
     resolveScratch = resolve;
   });
 }
 
-function onScratchClose(seen: boolean): void {
+function onScratchClose(): void {
   scratchOpen.value = false;
-  S.handUnseen = !seen;
+  S.handUnseen = false;
   const r = resolveScratch;
   resolveScratch = null;
   scratchCard.value = null;
-  r?.(seen);
+  r?.();
 }
 
 async function runHandSwap(): Promise<void> {
+  if (!S.offeredCard || scratchOpen.value) return;
   busy.value = 'swapHand';
   S.pending = null;
-  Sound.drink();
-  haptic(18);
-  if (S.myHand) await openScratch(S.myHand);
+  Sound.open();
+  haptic(12);
+  await openScratch(S.offeredCard);
   busy.value = null;
+  // 只有收下才真正换牌
+  act('swapHandAccept');
   handGlow.value = true;
   setTimeout(() => (handGlow.value = false), 1300);
 }
@@ -376,10 +384,19 @@ watch(
     const t = S.lastAction.type;
     if (t === 'start' || t === 'next') runDeal();
     else if (t === 'swapHand') {
-      // 换手牌后 currentPlayerId 仍是发起人，只有他需要搓开新手牌
-      if (S.currentPlayerId === S.playerId) runHandSwap();
-    }
-    else if (t === 'swapCommunity') runCommunitySwap();
+      // 收到「收下」的广播：服务端已换牌并罚酒，这里只播反馈
+      Sound.drink();
+      haptic(18);
+    } else if (t === 'swapCommunity') runCommunitySwap();
+  },
+  { flush: 'post' }
+);
+
+// 候选牌只发给抽牌本人；收到即搓牌，重连时也会走到这里
+watch(
+  () => S.offeredCard,
+  (card) => {
+    if (card && S.phase === 'playing') runHandSwap();
   },
   { flush: 'post' }
 );
@@ -447,14 +464,6 @@ function sleeveCancel(): void {
 /* ---------- 切后台立即遮住 ---------- */
 function panicMask(): void {
   if (viewerOpen.value) viewerOpen.value = false;
-  if (scratchOpen.value) {
-    scratchOpen.value = false;
-    S.handUnseen = true;
-    const r = resolveScratch;
-    resolveScratch = null;
-    scratchCard.value = null;
-    r?.(false);
-  }
   peekOn.value = false;
   peekActive = false;
 }
@@ -474,6 +483,7 @@ onMounted(() => {
   const t = S.lastAction.type;
   if (t === 'start' || t === 'next') runDeal();
   else dealtIds.value = S.players.filter((p) => !p.spectating).map((p) => p.id);
+  if (S.offeredCard) runHandSwap();
 });
 
 onBeforeUnmount(() => {
@@ -498,11 +508,12 @@ onBeforeUnmount(() => {
         >
           ♪
         </button>
-        <button type="button" class="logbtn" @click="logOpen = true">记录</button>
-        <button type="button" class="leavebtn" @click="leaveRoom">离开</button>
         <span><b>基数 {{ cups(S.config.base) }} 杯</b> · {{ playingCount }} 人</span>
       </span>
     </header>
+
+    <button type="button" class="cornerbtn" @click="askLeave">离开</button>
+    <button type="button" class="sidebtn" @click="logOpen = true">记录</button>
 
     <ul class="seats">
       <li
@@ -586,7 +597,7 @@ onBeforeUnmount(() => {
           <span style="color: var(--muted)">{{ confirmInfo.note }}</span>
         </div>
         <button type="button" @click="confirmCancel">算了</button>
-        <button type="button" class="ok" @click="confirmOk">确认{{ confirmInfo.label }}</button>
+        <button type="button" class="ok" @click="confirmOk">{{ confirmInfo.okText }}</button>
       </div>
 
       <div v-if="!S.spectating" class="handzone">
