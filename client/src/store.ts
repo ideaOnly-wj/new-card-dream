@@ -215,14 +215,18 @@ export function finishShowdown(): void {
   S.screen = 'result';
 }
 
-export function createRoom(name: string, botCount = 0): void {
+export function createRoom(name: string): void {
   S.name = name;
   try {
     localStorage.setItem('card-dream-name', name);
   } catch {
     /* ignore */
   }
-  socket.emit('room:create', { name, botCount });
+  socket.emit('room:create', { name });
+}
+
+export function addBot(): void {
+  socket.emit('room:bot');
 }
 
 export function joinRoom(name: string, roomId: string): void {

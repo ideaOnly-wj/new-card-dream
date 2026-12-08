@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { cups } from '../cards';
-import { isHost, leaveRoom, S, startGame, updateConfig } from '../store';
+import { addBot, isHost, leaveRoom, S, startGame, updateConfig } from '../store';
 
 const host = computed(isHost);
 const players = computed(() => S.players);
@@ -84,6 +84,12 @@ function setGrad(mult: number[]): void {
           >
             {{ g.label }}
           </button>
+        </div>
+      </div>
+      <div class="cfgrow">
+        <span>机器人</span>
+        <div class="seg">
+          <button type="button" :disabled="!host" @click="addBot">＋ 加一个</button>
         </div>
       </div>
     </div>

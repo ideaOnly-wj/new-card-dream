@@ -6,8 +6,6 @@ import { Card } from '../types';
 
 const name = ref(S.name || '阿伟');
 const room = ref('');
-const botCount = ref(0);
-const botOptions = [0, 1, 2, 3];
 const busy = ref(false);
 
 onMounted(() => {
@@ -32,7 +30,7 @@ function cleanRoom(): string {
 function onCreate(): void {
   if (busy.value) return;
   busy.value = true;
-  createRoom(cleanName(), botCount.value);
+  createRoom(cleanName());
   setTimeout(() => (busy.value = false), 1200);
 }
 
@@ -82,20 +80,6 @@ function onJoin(): void {
         <span>房间号</span>
         <input v-model="room" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="加入时填" />
       </label>
-      <div class="field">
-        <span>机器人</span>
-        <div class="seg">
-          <button
-            v-for="n in botOptions"
-            :key="n"
-            type="button"
-            :class="{ 'is-on': botCount === n }"
-            @click="botCount = n"
-          >
-            {{ n ? `${n} 个` : '不加' }}
-          </button>
-        </div>
-      </div>
       <button class="btn btn--primary btn--block" :disabled="busy" @click="onCreate">建房并坐下</button>
       <button class="btn btn--ghost btn--block" :disabled="busy" @click="onJoin">加入房间</button>
       <p class="tip">同一 WiFi 下扫码进房 · 服务端算牌</p>

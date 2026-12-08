@@ -181,21 +181,15 @@ function activePlayers(room: Room): ServerPlayer[] {
 
 export function createRoom(
   rawName: unknown,
-  rawConfig: unknown,
-  rawBotCount?: unknown
+  rawConfig: unknown
 ): { room: Room; player: ServerPlayer } {
   const player = newPlayer(rawName as string);
-  const botCount = Math.min(
-    MAX_PLAYERS - 1,
-    Math.max(0, Math.floor(Number(rawBotCount) || 0))
-  );
-  const bots = Array.from({ length: botCount }, (_, i) => newPlayer(`Bot${i + 1}`, true));
   const room: Room = {
     id: newRoomId(),
     hostId: player.id,
     config: sanitizeConfig(rawConfig),
     phase: 'lobby',
-    players: [player, ...bots],
+    players: [player],
     communityCard: null,
     deck: new Deck(),
     dealerId: null,
@@ -208,6 +202,16 @@ export function createRoom(
   };
   rooms.set(room.id, room);
   return { room, player };
+}
+
+export function addBot(room: Room, playerId: string): StartResult {
+  if (room.phase !== 'lobby') return { ok: false, error: '开局后不能再加机器人' };
+  if (playerId !== room.hostId) return { ok: false, error: '只有建房的人能加机器人' };
+  if (room.players.length >= MAX_PLAYERS) return { ok: false, error: '房间满了' };
+  const n = room.players.filter((p) => p.isBot).length + 1;
+  room.players.push(newPlayer(`Bot${n}`, true));
+  room.lastActivity = Date.now();
+  return { ok: true };
 }
 
 export function joinRoom(

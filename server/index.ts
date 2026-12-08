@@ -5,6 +5,7 @@ import express from 'express';
 import { Server } from 'socket.io';
 import QRCode from 'qrcode';
 import {
+  addBot,
   applyAction,
   buildState,
   createRoom,
@@ -116,8 +117,8 @@ interface SocketBinding {
 io.on('connection', (socket) => {
   const data = socket.data as SocketBinding;
 
-  socket.on('room:create', async ({ name, config, botCount } = {}) => {
-    const { room, player } = createRoom(name, config, botCount);
+  socket.on('room:create', async ({ name, config } = {}) => {
+    const { room, player } = createRoom(name, config);
     player.socketId = socket.id;
     player.connected = true;
     socket.join(`room:${room.id}`);
@@ -202,6 +203,14 @@ io.on('connection', (socket) => {
     broadcastState(room, 'leave');
     // 结算页的下一局发牌人可能变了，重发一次让剩下的人还能开局
     if (room.phase === 'result') broadcastResult(room);
+  });
+
+  socket.on('room:bot', () => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = addBot(room, data.playerId);
+    if (!res.ok) return fail(socket.id, res.error);
+    broadcastState(room, 'joined');
   });
 
   socket.on('room:config', (config) => {

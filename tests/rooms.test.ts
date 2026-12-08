@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addBot,
   applyAction,
   buildState,
   createRoom,
@@ -57,21 +58,31 @@ describe('退出房间', () => {
 });
 
 describe('机器人', () => {
-  it('建房带机器人：机器人占座、会轮到过牌、结算计入', () => {
-    const { room, player: host } = createRoom('A', undefined, 2);
-    expect(room.players).toHaveLength(3);
+  it('建房后由房主逐个加入，机器人占座、会轮到过牌、结算计入', () => {
+    const { room, player: host } = createRoom('A');
+    const human = add(room.id, 'B');
+    expect(addBot(room, human.id).ok).toBe(false); // 只有房主能加
+
+    expect(addBot(room, host.id).ok).toBe(true);
+    expect(addBot(room, host.id).ok).toBe(true);
+    expect(room.players).toHaveLength(4);
     expect(room.players.filter((p) => p.isBot)).toHaveLength(2);
-    expect(buildState(room, host.id, 'created').canStart).toBe(true);
+    expect(buildState(room, host.id, 'joined').canStart).toBe(true);
 
     expect(startGame(room, host.id).ok).toBe(true);
+    expect(addBot(room, host.id).ok).toBe(false); // 开局后不能再加
+    expect(room.currentPlayerId).toBe(human.id);
+    expect(applyAction(room, human.id, 'pass').ok).toBe(true);
     const bot = room.players.find((p) => p.isBot)!;
     expect(room.currentPlayerId).toBe(bot.id);
     expect(applyAction(room, bot.id, 'pass')).toEqual({ ok: true, ended: false });
-    expect(getResult(room).rows).toHaveLength(3);
+    expect(getResult(room).rows).toHaveLength(4);
   });
 
   it('房主转给真人，最后一个真人离开后房间销毁', () => {
-    const { room, player: host } = createRoom('A', undefined, 2);
+    const { room, player: host } = createRoom('A');
+    addBot(room, host.id);
+    addBot(room, host.id);
     const human = add(room.id, 'B');
     expect(leaveRoom(room, host.id).ok).toBe(true);
     expect(room.hostId).toBe(human.id);

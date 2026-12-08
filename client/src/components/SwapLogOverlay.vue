@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { cardName } from '../cards';
 import { S } from '../store';
+import PlayingCard from './PlayingCard.vue';
 
 const emit = defineEmits<{ (e: 'close'): void }>();
 const on = ref(false);
@@ -39,7 +39,11 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
         <ol v-else class="log__list">
           <li v-for="(e, i) in community" :key="i">
             <b>{{ e.playerName }}</b>
-            <span>{{ cardName(e.before) }} → {{ cardName(e.after) }}</span>
+            <span class="log__cards">
+              <PlayingCard :card="e.before" size="result" />
+              <i>→</i>
+              <PlayingCard :card="e.after" size="result" />
+            </span>
           </li>
         </ol>
       </section>
@@ -50,7 +54,11 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
         <ol v-else class="log__list">
           <li v-for="(e, i) in mine" :key="i">
             <b>你</b>
-            <span>{{ cardName(e.before) }} → {{ cardName(e.after) }}</span>
+            <span class="log__cards">
+              <PlayingCard :card="e.before" size="result" />
+              <i>→</i>
+              <PlayingCard :card="e.after" size="result" />
+            </span>
           </li>
         </ol>
       </section>

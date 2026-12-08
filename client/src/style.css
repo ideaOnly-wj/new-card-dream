@@ -1632,16 +1632,18 @@ body {
 .log__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .log__list li {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 11px 13px;
+  padding: 9px 13px;
   font-size: 12px;
   border: 1px solid rgba(255, 255, 255, .1);
   border-radius: 12px;
   background: rgba(255, 255, 255, .04);
 }
 .log__list b { color: var(--ink); font-weight: 600; }
-.log__list span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.log__cards { display: flex; align-items: center; gap: 7px; }
+.log__cards i { font-style: normal; color: var(--gold); }
 .log__foot {
   position: relative;
   z-index: 2;

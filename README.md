@@ -63,6 +63,7 @@ HOST=0.0.0.0 PORT=3000 npm start
 | `room:join` | C→S | `{ roomId, name }` |
 | `room:resume` | C→S | `{ roomId, playerId }` |
 | `room:leave` | C→S | `{}`（退出座位，房主/发牌人顺延） |
+| `room:bot` | C→S | `{}`（房主在大厅加一个机器人） |
 | `room:config` | C→S | `{ base, multipliers }`（房主，仅开局前） |
 | `game:start` | C→S | `{}` |
 | `game:action` | C→S | `{ type: 'pass' \| 'swapHand' \| 'swapCommunity' }` |
