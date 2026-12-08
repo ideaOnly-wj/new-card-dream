@@ -24,6 +24,17 @@ export interface PlayerRow {
   swapHandCount: number;
   swapCommunityCount: number;
   drinks: number;
+  isBot: boolean;
+  spectating: boolean;
+}
+
+/** 底牌记录全场可见，手牌记录只发给本人 */
+export interface SwapEntry {
+  playerId: string;
+  playerName: string;
+  type: 'swapHand' | 'swapCommunity';
+  before: Card;
+  after: Card;
 }
 
 export interface StatePayload {
@@ -37,8 +48,10 @@ export interface StatePayload {
   passStreak: number;
   communityCard: Card | null;
   myHand: Card | null;
+  spectating: boolean;
   canStart: boolean;
   players: PlayerRow[];
+  swapLog: SwapEntry[];
 }
 
 export interface ResultRow {

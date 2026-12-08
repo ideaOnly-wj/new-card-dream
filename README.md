@@ -67,7 +67,7 @@ HOST=0.0.0.0 PORT=3000 npm start
 | `game:start` | C→S | `{}` |
 | `game:action` | C→S | `{ type: 'pass' \| 'swapHand' \| 'swapCommunity' }` |
 | `game:next` | C→S | `{}` |
-| `game:state` | S→C | 房间公开状态 + 本人手牌（按玩家分别下发） |
+| `game:state` | S→C | 房间公开状态 + 本人手牌 + 换牌记录（底牌全场可见、手牌仅本人，按玩家分别下发） |
 | `game:result` | S→C | 每人手牌 / 底牌 / 幻想牌 / 牌型 / 喝酒量 |
 
 ## 测试

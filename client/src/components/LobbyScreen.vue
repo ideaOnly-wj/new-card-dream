@@ -49,7 +49,9 @@ function setGrad(mult: number[]): void {
       <li v-for="p in players" :key="p.id">
         <span class="avatar" aria-hidden="true">{{ p.name.slice(-1) }}</span>
         <span :class="{ me: p.id === S.playerId }">
-          {{ p.name }}{{ p.id === S.playerId ? '（你）' : '' }}{{ p.id === S.hostId ? ' · 房主' : '' }}
+          {{ p.name }}{{ p.id === S.playerId ? '（你）' : '' }}{{ p.id === S.hostId ? ' · 房主' : '' }}{{
+            p.isBot ? ' · 机器人' : ''
+          }}{{ p.spectating ? ' · 观战' : '' }}
         </span>
       </li>
     </ul>

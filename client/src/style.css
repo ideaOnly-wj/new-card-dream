@@ -311,7 +311,7 @@ body {
   background: currentColor;
   transform: rotate(-45deg);
 }
-.leavebtn {
+.leavebtn, .logbtn {
   padding: 4px 9px;
   font-family: inherit;
   font-size: 11px;
@@ -467,6 +467,7 @@ body {
 .turn { margin: 0; font-size: 12px; color: var(--muted); }
 .turn b { color: var(--ink); }
 .turn.is-me { color: var(--ink); }
+.spectating { margin: 0; font-size: 12px; color: var(--gold); }
 .turn.is-me::before {
   content: "";
   display: inline-block;
@@ -1604,3 +1605,46 @@ body {
 .conn.is-on { opacity: 1; }
 
 .btn--sm { font-size: 12px; padding: 10px; }
+
+/* 换牌记录 */
+.log__body {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: calc(66px + env(safe-area-inset-top)) 20px 12px;
+}
+.log__title { margin: 8px 0 24px; font-size: 24px; color: var(--ink); }
+.log__group { margin-bottom: 26px; }
+.log__group h3 {
+  margin: 0 0 10px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: .1em;
+  color: var(--gold);
+}
+.log__group h3 span { color: var(--muted); }
+.log__empty { margin: 0; font-size: 12px; color: var(--muted); }
+.log__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.log__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 13px;
+  font-size: 12px;
+  border: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .04);
+}
+.log__list b { color: var(--ink); font-weight: 600; }
+.log__list span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.log__foot {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 10px 20px calc(18px + env(safe-area-inset-bottom));
+}

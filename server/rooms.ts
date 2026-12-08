@@ -27,6 +27,8 @@ export interface ServerPlayer {
   swapHandCount: number;
   swapCommunityCount: number;
   drinks: number;
+  isBot: boolean;
+  spectating: boolean;
 }
 
 export interface Room {
@@ -41,6 +43,7 @@ export interface Room {
   currentPlayerId: string | null;
   passStreak: number;
   nextDealerId: string | null;
+  swapLog: SwapEntry[];
   createdAt: number;
   lastActivity: number;
 }
@@ -53,6 +56,17 @@ export interface PlayerView {
   swapHandCount: number;
   swapCommunityCount: number;
   drinks: number;
+  isBot: boolean;
+  spectating: boolean;
+}
+
+/** 换牌记录：底牌全场可见，手牌只发给本人 */
+export interface SwapEntry {
+  playerId: string;
+  playerName: string;
+  type: 'swapHand' | 'swapCommunity';
+  before: Card;
+  after: Card;
 }
 
 export interface StatePayload {
@@ -66,8 +80,10 @@ export interface StatePayload {
   passStreak: number;
   communityCard: Card | null;
   myHand: Card | null;
+  spectating: boolean;
   canStart: boolean;
   players: PlayerView[];
+  swapLog: SwapEntry[];
 }
 
 export interface ResultRow {
@@ -135,17 +151,19 @@ function newRoomId(): string {
   return String(Date.now()).slice(-6);
 }
 
-function newPlayer(name: string): ServerPlayer {
+function newPlayer(name: string, isBot = false): ServerPlayer {
   return {
     id: randomUUID(),
     name: sanitizeName(name),
     socketId: null,
-    connected: false,
+    connected: isBot,
     holeCard: null,
     passed: false,
     swapHandCount: 0,
     swapCommunityCount: 0,
     drinks: 0,
+    isBot,
+    spectating: false,
   };
 }
 
@@ -157,20 +175,34 @@ export function findPlayer(room: Room, playerId: string): ServerPlayer | undefin
   return room.players.find((p) => p.id === playerId);
 }
 
-export function createRoom(rawName: unknown, rawConfig: unknown): { room: Room; player: ServerPlayer } {
+function activePlayers(room: Room): ServerPlayer[] {
+  return room.players.filter((p) => !p.spectating);
+}
+
+export function createRoom(
+  rawName: unknown,
+  rawConfig: unknown,
+  rawBotCount?: unknown
+): { room: Room; player: ServerPlayer } {
   const player = newPlayer(rawName as string);
+  const botCount = Math.min(
+    MAX_PLAYERS - 1,
+    Math.max(0, Math.floor(Number(rawBotCount) || 0))
+  );
+  const bots = Array.from({ length: botCount }, (_, i) => newPlayer(`Bot${i + 1}`, true));
   const room: Room = {
     id: newRoomId(),
     hostId: player.id,
     config: sanitizeConfig(rawConfig),
     phase: 'lobby',
-    players: [player],
+    players: [player, ...bots],
     communityCard: null,
     deck: new Deck(),
     dealerId: null,
     currentPlayerId: null,
     passStreak: 0,
     nextDealerId: null,
+    swapLog: [],
     createdAt: Date.now(),
     lastActivity: Date.now(),
   };
@@ -184,9 +216,10 @@ export function joinRoom(
 ): { room: Room; player: ServerPlayer } | { error: string } {
   const room = findRoom(roomId);
   if (!room) return { error: '房间不存在，检查房间号' };
-  if (room.phase !== 'lobby') return { error: '本局已开始，等下一局再进' };
-  if (room.players.length >= MAX_PLAYERS) return { error: '房间满了' };
+  const spectating = room.phase !== 'lobby';
+  if (!spectating && room.players.length >= MAX_PLAYERS) return { error: '房间满了' };
   const player = newPlayer(rawName as string);
+  player.spectating = spectating;
   room.players.push(player);
   room.lastActivity = Date.now();
   return { room, player };
@@ -200,27 +233,30 @@ export function leaveRoom(room: Room, playerId: string): LeaveResult {
   const idx = room.players.findIndex((p) => p.id === playerId);
   if (idx < 0) return { ok: false, error: '你不在房间里' };
   const left = room.players[idx];
+  const before = activePlayers(room);
+  const successor =
+    before[(before.findIndex((p) => p.id === playerId) + 1) % before.length]?.id ?? before[0]?.id;
   room.players.splice(idx, 1);
   room.lastActivity = Date.now();
 
-  if (room.players.length === 0) {
+  const remaining = activePlayers(room);
+  if (remaining.length === 0 || !room.players.some((p) => !p.isBot)) {
     removeRoom(room.id);
     return { ok: true, roomGone: true, ended: false };
   }
 
-  // 离开者的下家接手发牌/说话；房主走了交给剩下第一个人
-  const successor = () => room.players[idx % room.players.length].id;
-  if (room.hostId === playerId) room.hostId = room.players[0].id;
-  if (room.dealerId === playerId) room.dealerId = successor();
-  if (room.nextDealerId === playerId) room.nextDealerId = room.hostId;
+  // 离开者的下家接手发牌/说话；房主走了交给剩下第一个真人
+  if (room.hostId === playerId) room.hostId = room.players.find((p) => !p.isBot)!.id;
+  if (room.dealerId === playerId) room.dealerId = successor;
+  if (room.nextDealerId === playerId) room.nextDealerId = successor;
 
   let ended = false;
   if (room.phase === 'playing') {
-    if (room.currentPlayerId === playerId) room.currentPlayerId = successor();
+    if (room.currentPlayerId === playerId) room.currentPlayerId = successor;
     if (left.passed) room.passStreak = Math.max(0, room.passStreak - 1);
     // 人不够继续这局就当场开牌，避免半局卡死
-    if (room.players.length < 2) room.passStreak = room.players.length;
-    if (room.passStreak >= room.players.length) {
+    if (remaining.length < 2) room.passStreak = remaining.length;
+    if (room.passStreak >= remaining.length) {
       room.phase = 'result';
       room.currentPlayerId = null;
       room.nextDealerId = computeResult(room).nextDealerId;
@@ -231,9 +267,10 @@ export function leaveRoom(room: Room, playerId: string): LeaveResult {
 }
 
 function nextIndex(room: Room, id: string): string | null {
-  const i = room.players.findIndex((p) => p.id === id);
+  const active = activePlayers(room);
+  const i = active.findIndex((p) => p.id === id);
   if (i < 0) return null;
-  return room.players[(i + 1) % room.players.length].id;
+  return active[(i + 1) % active.length].id;
 }
 
 function resetCircle(room: Room): void {
@@ -246,11 +283,13 @@ function resetCircle(room: Room): void {
 function deal(room: Room): void {
   room.deck = new Deck();
   resetCircle(room);
+  room.swapLog = [];
   room.players.forEach((p) => {
     p.holeCard = null;
     p.swapHandCount = 0;
     p.swapCommunityCount = 0;
     p.drinks = 0;
+    p.spectating = false;
   });
   // 从发牌者下家开始，一人一张手牌
   const start = room.players.findIndex((p) => p.id === room.dealerId);
@@ -304,7 +343,7 @@ export function applyAction(room: Room, playerId: string, rawType: unknown): Act
   if (type === 'pass') {
     player.passed = true;
     room.passStreak += 1;
-    if (room.passStreak >= room.players.length) {
+    if (room.passStreak >= activePlayers(room).length) {
       room.phase = 'result';
       room.currentPlayerId = null;
       room.nextDealerId = computeResult(room).nextDealerId;
@@ -314,15 +353,24 @@ export function applyAction(room: Room, playerId: string, rawType: unknown): Act
     return { ok: true, ended: false };
   }
 
+  const before = type === 'swapHand' ? player.holeCard : room.communityCard;
+  const drawn = room.deck.draw();
   if (type === 'swapHand') {
     player.drinks += room.config.base;
     player.swapHandCount += 1;
-    player.holeCard = room.deck.draw();
+    player.holeCard = drawn;
   } else {
     player.drinks += room.config.base * 2;
     player.swapCommunityCount += 1;
-    room.communityCard = room.deck.draw();
+    room.communityCard = drawn;
   }
+  room.swapLog.push({
+    playerId,
+    playerName: player.name,
+    type,
+    before: before as Card,
+    after: drawn,
+  });
   // 换牌后当前玩家继续说话，直到「过」；同时重置一圈进度
   resetCircle(room);
   room.currentPlayerId = playerId;
@@ -330,7 +378,7 @@ export function applyAction(room: Room, playerId: string, rawType: unknown): Act
 }
 
 function computeResult(room: Room): ResultPayload {
-  const entries = room.players.map((p) => ({
+  const entries = activePlayers(room).map((p) => ({
     player: {
       id: p.id,
       name: p.name,
@@ -375,7 +423,7 @@ function computeResult(room: Room): ResultPayload {
     straightFlushes: res.straightFlushes,
     nextDealerId: res.nextDealerId,
     dealerId: room.dealerId ?? room.hostId,
-    order: room.players.map((p) => p.id),
+    order: activePlayers(room).map((p) => p.id),
     rows,
   };
 }
@@ -408,6 +456,7 @@ export function buildState(room: Room, viewerId: string, reason: StateReason): S
     passStreak: room.passStreak,
     communityCard: room.communityCard,
     myHand: me?.holeCard ?? null,
+    spectating: me?.spectating ?? false,
     canStart: viewerId === room.hostId && room.phase === 'lobby' && room.players.length >= 2,
     players: room.players.map((p) => ({
       id: p.id,
@@ -417,7 +466,12 @@ export function buildState(room: Room, viewerId: string, reason: StateReason): S
       swapHandCount: p.swapHandCount,
       swapCommunityCount: p.swapCommunityCount,
       drinks: p.drinks,
+      isBot: p.isBot,
+      spectating: p.spectating,
     })),
+    swapLog: room.swapLog.filter(
+      (e) => e.type === 'swapCommunity' || e.playerId === viewerId
+    ),
   };
 }
 

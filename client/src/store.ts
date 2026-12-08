@@ -1,6 +1,6 @@
 import { reactive } from 'vue';
 import { io } from 'socket.io-client';
-import { Card, GameConfig, Phase, PlayerRow, ResultPayload, StatePayload } from './types';
+import { Card, GameConfig, Phase, PlayerRow, ResultPayload, StatePayload, SwapEntry } from './types';
 
 export type Screen = 'entry' | 'lobby' | 'table' | 'result';
 export type ActionType = 'swapHand' | 'swapCommunity' | 'pass';
@@ -67,8 +67,10 @@ export const S = reactive({
   community: null as Card | null,
   lastCommunity: null as Card | null,
   myHand: null as Card | null,
+  spectating: false,
 
   canStart: false,
+  swapLog: [] as SwapEntry[],
   qrDataUrl: '',
   joinUrl: '',
 
@@ -99,7 +101,7 @@ export const playerById = (id: string): PlayerRow | undefined =>
   S.players.find((p) => p.id === id);
 
 export const isMyTurn = (): boolean =>
-  S.phase === 'playing' && Boolean(S.playerId) && S.currentPlayerId === S.playerId;
+  S.phase === 'playing' && !S.spectating && Boolean(S.playerId) && S.currentPlayerId === S.playerId;
 
 export const isHost = (): boolean => Boolean(S.playerId) && S.hostId === S.playerId;
 
@@ -117,8 +119,10 @@ function applyState(p: StatePayload): void {
   S.passStreak = p.passStreak;
   S.community = p.communityCard;
   S.myHand = p.myHand;
+  S.spectating = p.spectating;
   S.canStart = p.canStart;
   S.players = p.players;
+  S.swapLog = p.swapLog;
   S.lastReason = p.reason;
   S.lastCommunity = prevCommunity;
   S.lastAction = { seq: S.lastAction.seq + 1, type: p.reason, at: Date.now() };
@@ -132,8 +136,8 @@ function applyState(p: StatePayload): void {
     S.screen = 'table';
     S.result = null;
     S.showdown = false;
-  } else if (p.phase === 'result' && S.screen === 'entry') {
-    // 重连进已开牌的局，先落到牌桌，等 result 再切结算
+  } else if (p.phase === 'result' && (S.screen === 'entry' || p.reason === 'joined')) {
+    // 重连/中途加入已开牌的局，先落到牌桌，等 result 再切结算
     S.screen = 'table';
   }
 }
@@ -172,8 +176,8 @@ socket.on('room:created', (p: { roomId: string; playerId: string; joinUrl: strin
   S.screen = 'lobby';
 });
 
-socket.on('room:joined', (p: { roomId: string; playerId: string; joinUrl: string; config: GameConfig }) => {
-  bindRoom(p.roomId, p.playerId, p.joinUrl);
+socket.on('room:joined', (p: { roomId: string; playerId: string; joinUrl: string; qrDataUrl: string; config: GameConfig }) => {
+  bindRoom(p.roomId, p.playerId, p.joinUrl, p.qrDataUrl);
   S.config = p.config;
   S.screen = 'lobby';
 });
@@ -187,8 +191,8 @@ socket.on('game:state', (p: StatePayload) => applyState(p));
 
 socket.on('game:result', (p: ResultPayload) => {
   S.result = p;
-  if (S.lastReason === 'resumed') {
-    // 重连进结算局，直接看结果，不重播开牌演出
+  if (S.lastReason === 'resumed' || S.lastReason === 'joined') {
+    // 重连/中途加入结算局，直接看结果，不重播开牌演出
     S.showdown = false;
     S.screen = 'result';
     return;
@@ -211,14 +215,14 @@ export function finishShowdown(): void {
   S.screen = 'result';
 }
 
-export function createRoom(name: string): void {
+export function createRoom(name: string, botCount = 0): void {
   S.name = name;
   try {
     localStorage.setItem('card-dream-name', name);
   } catch {
     /* ignore */
   }
-  socket.emit('room:create', { name });
+  socket.emit('room:create', { name, botCount });
 }
 
 export function joinRoom(name: string, roomId: string): void {
@@ -254,8 +258,10 @@ export function leaveRoom(): void {
   S.roomId = '';
   S.playerId = '';
   S.players = [];
+  S.swapLog = [];
   S.community = null;
   S.myHand = null;
+  S.spectating = false;
   S.result = null;
   S.showdown = false;
   S.qrDataUrl = '';

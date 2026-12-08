@@ -7,6 +7,7 @@ import { Card } from '../types';
 import CardViewer from './CardViewer.vue';
 import PlayingCard from './PlayingCard.vue';
 import ScratchRitual from './ScratchRitual.vue';
+import SwapLogOverlay from './SwapLogOverlay.vue';
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -30,6 +31,7 @@ const showCallout = ref(false);
 const calloutText = ref('');
 
 const viewerOpen = ref(false);
+const logOpen = ref(false);
 const scratchOpen = ref(false);
 const scratchCard = ref<Card | null>(null);
 let resolveScratch: ((seen: boolean) => void) | null = null;
@@ -41,10 +43,12 @@ let pressStart = 0;
 let peekActive = false;
 
 const currentPlayer = computed(() => playerById(S.currentPlayerId));
+const playingCount = computed(() => S.players.filter((p) => !p.spectating).length);
 const canAct = computed(() => isMyTurn() && !busy.value && !dealing.value && !S.pending);
 const canView = computed(
   () =>
     S.screen === 'table' &&
+    !S.spectating &&
     !busy.value &&
     !dealing.value &&
     !viewerOpen.value &&
@@ -53,6 +57,7 @@ const canView = computed(
 );
 
 const turnText = computed(() => {
+  if (S.spectating) return '观战中 · 下一局发牌正常入座';
   if (dealing.value) return '发牌中…';
   if (busy.value === 'swapHand') return '搓牌中…';
   if (busy.value === 'swapCommunity') return '换底牌…';
@@ -468,6 +473,7 @@ onMounted(() => {
   // 组件挂载时若已经是发牌状态（首局 / 下一局），此时模板 ref 才可用，再播发牌演出
   const t = S.lastAction.type;
   if (t === 'start' || t === 'next') runDeal();
+  else dealtIds.value = S.players.filter((p) => !p.spectating).map((p) => p.id);
 });
 
 onBeforeUnmount(() => {
@@ -492,8 +498,9 @@ onBeforeUnmount(() => {
         >
           ♪
         </button>
+        <button type="button" class="logbtn" @click="logOpen = true">记录</button>
         <button type="button" class="leavebtn" @click="leaveRoom">离开</button>
-        <span><b>基数 {{ cups(S.config.base) }} 杯</b> · {{ S.players.length }} 人</span>
+        <span><b>基数 {{ cups(S.config.base) }} 杯</b> · {{ playingCount }} 人</span>
       </span>
     </header>
 
@@ -527,6 +534,7 @@ onBeforeUnmount(() => {
           }"
         />
         <span v-if="p.id === S.dealerId" class="seat__badge">发牌</span>
+        <span v-else-if="p.spectating" class="seat__badge">观战</span>
       </li>
     </ul>
 
@@ -552,12 +560,12 @@ onBeforeUnmount(() => {
       <div class="progress">
         <template v-if="dealing">{{ dealStage || '发牌中…' }}</template>
         <template v-else>
-          本圈已过 <b>{{ S.passStreak }}/{{ S.players.length }}</b> · 无人换牌即开牌
+          本圈已过 <b>{{ S.passStreak }}/{{ playingCount }}</b> · 无人换牌即开牌
         </template>
       </div>
       <div class="progress__dots">
         <i
-          v-for="(_, i) in S.players"
+          v-for="(_, i) in playingCount"
           :key="i"
           :class="{
             on: dealing ? i < dealtIds.length : i < S.passStreak,
@@ -569,6 +577,7 @@ onBeforeUnmount(() => {
 
     <footer class="actionbar">
       <p class="turn" :class="{ 'is-me': isMyTurn() && !dealing && !busy }">{{ turnText }}</p>
+      <p v-if="S.spectating" class="spectating">本局你只观战，下一局发牌时正常入座</p>
 
       <div v-if="confirmInfo" class="confirm">
         <div class="confirm__text">
@@ -580,7 +589,7 @@ onBeforeUnmount(() => {
         <button type="button" class="ok" @click="confirmOk">确认{{ confirmInfo.label }}</button>
       </div>
 
-      <div class="handzone">
+      <div v-if="!S.spectating" class="handzone">
         <button
           type="button"
           class="sleeve"
@@ -620,7 +629,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <div class="buttons">
+      <div v-if="!S.spectating" class="buttons">
         <button type="button" class="act" :disabled="!canAct" @click="requestAct('swapHand')">
           换手牌<small>+1×基数</small>
         </button>
@@ -634,6 +643,7 @@ onBeforeUnmount(() => {
     </footer>
 
     <CardViewer v-if="viewerOpen" :card="S.myHand" @close="closeViewer" />
+    <SwapLogOverlay v-if="logOpen" @close="logOpen = false" />
     <ScratchRitual v-if="scratchOpen && scratchCard" :card="scratchCard" @close="onScratchClose" />
     <div ref="fxLayerEl" class="fx-layer"></div>
   </section>

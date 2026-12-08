@@ -63,11 +63,38 @@ async function qrDataUrl(url: string): Promise<string> {
   }
 }
 
+const botTimers = new Map<string, NodeJS.Timeout>();
+
+function clearBotTimer(roomId: string): void {
+  const timer = botTimers.get(roomId);
+  if (timer) clearTimeout(timer);
+  botTimers.delete(roomId);
+}
+
 function broadcastState(room: Room, reason: StateReason): void {
   for (const p of room.players) {
     if (!p.socketId) continue;
     io.to(p.socketId).emit('game:state', buildState(room, p.id, reason));
   }
+  // 机器人轮到说话时自动过牌，避免牌桌等人卡住
+  const botId = room.phase === 'playing' ? room.currentPlayerId : null;
+  const bot = botId ? findPlayer(room, botId) : undefined;
+  if (!bot?.isBot || botTimers.has(room.id)) return;
+  botTimers.set(
+    room.id,
+    setTimeout(() => {
+      botTimers.delete(room.id);
+      if (!findRoom(room.id)) return;
+      const res = applyAction(room, bot.id, 'pass');
+      if (!res.ok) return;
+      if (res.ended) {
+        broadcastState(room, 'pass');
+        broadcastResult(room);
+      } else {
+        broadcastState(room, 'pass');
+      }
+    }, 700)
+  );
 }
 
 function broadcastResult(room: Room): void {
@@ -89,8 +116,8 @@ interface SocketBinding {
 io.on('connection', (socket) => {
   const data = socket.data as SocketBinding;
 
-  socket.on('room:create', async ({ name, config } = {}) => {
-    const { room, player } = createRoom(name, config);
+  socket.on('room:create', async ({ name, config, botCount } = {}) => {
+    const { room, player } = createRoom(name, config, botCount);
     player.socketId = socket.id;
     player.connected = true;
     socket.join(`room:${room.id}`);
@@ -108,7 +135,7 @@ io.on('connection', (socket) => {
     broadcastState(room, 'created');
   });
 
-  socket.on('room:join', ({ roomId, name } = {}) => {
+  socket.on('room:join', async ({ roomId, name } = {}) => {
     const result = joinRoom(String(roomId ?? ''), name);
     if ('error' in result) {
       fail(socket.id, result.error);
@@ -121,13 +148,16 @@ io.on('connection', (socket) => {
     data.roomId = room.id;
     data.playerId = player.id;
 
+    const joinUrl = joinUrlFor(room, socket.handshake.headers.host);
     socket.emit('room:joined', {
       roomId: room.id,
       playerId: player.id,
-      joinUrl: joinUrlFor(room, socket.handshake.headers.host),
+      joinUrl,
+      qrDataUrl: await qrDataUrl(joinUrl),
       config: room.config,
     });
     broadcastState(room, 'joined');
+    if (room.phase === 'result') socket.emit('game:result', getResult(room));
   });
 
   socket.on('room:resume', async ({ roomId, playerId } = {}) => {
@@ -164,6 +194,7 @@ io.on('connection', (socket) => {
     data.roomId = undefined;
     data.playerId = undefined;
     if (!room || !playerId) return;
+    clearBotTimer(room.id);
     const res = leaveRoom(room, playerId);
     if (!res.ok) return fail(socket.id, res.error);
     socket.leave(`room:${room.id}`);

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { rankLabel, SUIT, cups } from '../cards';
 import { leaveRoom, nextRound, S } from '../store';
 import { ResultRow } from '../types';
 import PlayingCard from './PlayingCard.vue';
+import SwapLogOverlay from './SwapLogOverlay.vue';
 
 const res = computed(() => S.result);
+const logOpen = ref(false);
 
 const nextDealerName = computed(() => {
   if (!res.value) return '';
@@ -95,7 +97,9 @@ function breakdown(r: ResultRow): string {
       <button class="btn btn--primary btn--block" :disabled="!isNextDealer" @click="nextRound">
         {{ nextText }}
       </button>
+      <button class="btn btn--ghost btn--block btn--sm" @click="logOpen = true">换牌记录</button>
       <button class="btn btn--ghost btn--block btn--sm" @click="leaveRoom">离开房间</button>
     </div>
+    <SwapLogOverlay v-if="logOpen" @close="logOpen = false" />
   </section>
 </template>
