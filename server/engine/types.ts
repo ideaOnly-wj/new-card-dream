@@ -52,5 +52,4 @@ export interface ScoreResult {
   mins: ScoreRow[];
   trips: number;
   straightFlushes: number;
-  nextDealerId: string;
 }

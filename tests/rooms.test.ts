@@ -136,6 +136,23 @@ describe('中途加入观战', () => {
   });
 });
 
+describe('下一局发牌人', () => {
+  it('固定由房主发牌，上一轮喝酒的人不能发', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    startGame(room, host.id);
+    applyAction(room, b.id, 'pass');
+    applyAction(room, host.id, 'pass');
+
+    expect(room.phase).toBe('result');
+    expect(getResult(room).nextDealerId).toBe(host.id);
+    expect(nextRound(room, b.id).ok).toBe(false);
+    expect(nextRound(room, host.id).ok).toBe(true);
+    expect(room.dealerId).toBe(host.id);
+    expect(room.phase).toBe('playing');
+  });
+});
+
 describe('换牌记录', () => {
   it('底牌记录全场可见，手牌记录只发给本人', () => {
     const { room, player: a } = createRoom('A');

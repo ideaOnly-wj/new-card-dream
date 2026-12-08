@@ -111,8 +111,8 @@ function setGrad(mult: number[]): void {
 
     <div class="lobby__foot">
       <p class="lobby__dealer">
-        首局由建房者发牌：<b>{{ host ? '你' : '房主' }}</b><br />
-        <span>之后每局由上一轮喝酒的人发牌</span>
+        每局都由房主发牌：<b>{{ host ? '你' : '房主' }}</b><br />
+        <span>开牌结算后由房主发下一局</span>
       </p>
       <button v-if="host" class="btn btn--primary btn--block" :disabled="!startable" @click="startGame">
         {{ players.length < 2 ? '等够 2 人开牌' : '发牌' }}

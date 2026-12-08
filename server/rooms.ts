@@ -43,7 +43,6 @@ export interface Room {
   dealerId: string | null;
   currentPlayerId: string | null;
   passStreak: number;
-  nextDealerId: string | null;
   swapLog: SwapEntry[];
   /** 已抽出、等待本人收下或放弃的候选手牌 */
   pendingSwap: { playerId: string; card: Card } | null;
@@ -200,7 +199,6 @@ export function createRoom(
     dealerId: null,
     currentPlayerId: null,
     passStreak: 0,
-    nextDealerId: null,
     swapLog: [],
     pendingSwap: null,
     createdAt: Date.now(),
@@ -276,10 +274,9 @@ export function leaveRoom(room: Room, playerId: string): LeaveResult {
     return { ok: true, roomGone: true, ended: false };
   }
 
-  // 离开者的下家接手发牌/说话；房主走了交给剩下第一个真人
+  // 离开者的下家接手说话；房主走了交给剩下第一个真人，并由新房主接任发牌
   if (room.hostId === playerId) room.hostId = room.players.find((p) => !p.isBot)!.id;
-  if (room.dealerId === playerId) room.dealerId = successor;
-  if (room.nextDealerId === playerId) room.nextDealerId = successor;
+  if (room.dealerId === playerId) room.dealerId = room.hostId;
 
   let ended = false;
   if (room.phase === 'playing') {
@@ -290,7 +287,6 @@ export function leaveRoom(room: Room, playerId: string): LeaveResult {
     if (room.passStreak >= remaining.length) {
       room.phase = 'result';
       room.currentPlayerId = null;
-      room.nextDealerId = computeResult(room).nextDealerId;
       ended = true;
     }
   }
@@ -388,7 +384,6 @@ export function applyAction(room: Room, playerId: string, rawType: unknown): Act
     if (room.passStreak >= activePlayers(room).length) {
       room.phase = 'result';
       room.currentPlayerId = null;
-      room.nextDealerId = computeResult(room).nextDealerId;
       return { ok: true, ended: true };
     }
     room.currentPlayerId = nextIndex(room, playerId);
@@ -485,7 +480,8 @@ function computeResult(room: Room): ResultPayload {
     communityCard: room.communityCard as Card,
     trips: res.trips,
     straightFlushes: res.straightFlushes,
-    nextDealerId: res.nextDealerId,
+    // 每局都由房主发牌，不再跟上一轮谁喝酒挂钩
+    nextDealerId: room.hostId,
     dealerId: room.dealerId ?? room.hostId,
     order: activePlayers(room).map((p) => p.id),
     rows,
@@ -498,10 +494,8 @@ export function getResult(room: Room): ResultPayload {
 
 export function nextRound(room: Room, playerId: string): StartResult {
   if (room.phase !== 'result') return { ok: false, error: '还没开牌' };
-  const allowed = playerId === room.nextDealerId || playerId === room.hostId;
-  if (!allowed) return { ok: false, error: '由本轮喝酒的人发下一局' };
-  room.dealerId = room.nextDealerId ?? room.hostId;
-  room.nextDealerId = null;
+  if (playerId !== room.hostId) return { ok: false, error: '由房主发下一局' };
+  room.dealerId = room.hostId;
   room.lastActivity = Date.now();
   deal(room);
   return { ok: true };

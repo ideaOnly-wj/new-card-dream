@@ -32,7 +32,6 @@ describe('开牌结算', () => {
     expect(b.mult).toBe(6);
     expect(b.minCups).toBe(3); // 6 × 0.5
     expect(b.total).toBe(3);
-    expect(res.nextDealerId).toBe('b');
   });
 
   it('换牌罚酒即时结清，结算展示但不重复计入', () => {
@@ -53,7 +52,7 @@ describe('开牌结算', () => {
     expect(a.total).toBe(2);
   });
 
-  it('最小多人按梯度喝酒，下一局由其中牌最小者发牌', () => {
+  it('最小多人按梯度喝酒', () => {
     const res = settle(
       [
         entry('p2', c(2, 'h'), COMM),
@@ -65,7 +64,6 @@ describe('开牌结算', () => {
     );
     expect(res.mins.map((r) => r.playerId)).toEqual(['p2', 'p4', 'p6']);
     expect(res.mins.map((r) => r.mult)).toEqual([6, 5, 4]);
-    expect(res.nextDealerId).toBe('p2');
   });
 
   it('三同 +2×基数、顺金 +1×基数加底，只叠加给喝酒的人', () => {

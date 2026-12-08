@@ -10,13 +10,13 @@ const res = computed(() => S.result);
 const logOpen = ref(false);
 
 const nextDealerName = computed(() => {
-  if (!res.value) return '';
-  const row = res.value.rows.find((r) => r.playerId === res.value!.nextDealerId);
-  return row?.name ?? '';
+  const id = res.value?.nextDealerId;
+  if (!id) return '';
+  return S.players.find((p) => p.id === id)?.name ?? '';
 });
 
-const isNextDealer = computed(() => res.value?.nextDealerId === S.playerId);
-const nextText = computed(() => (isNextDealer.value ? '发下一局' : `等 ${nextDealerName.value} 发牌`));
+const isHost = computed(() => Boolean(S.playerId) && S.hostId === S.playerId);
+const nextText = computed(() => (isHost.value ? '发下一局' : `等 ${nextDealerName.value} 发牌`));
 
 const subText = computed(() => {
   if (!res.value) return '';
@@ -92,9 +92,9 @@ function breakdown(r: ResultRow): string {
     <div class="result__foot">
       <p class="result__next">下一局由 <b>{{ nextDealerName }}</b> 发牌</p>
       <p class="result__hint">
-        {{ isNextDealer ? '' : '只有本轮喝酒的人可以发牌，把手机交给 TA。' }}
+        {{ isHost ? '' : '由房主发牌，把手机交给房主。' }}
       </p>
-      <button class="btn btn--primary btn--block" :disabled="!isNextDealer" @click="nextRound">
+      <button class="btn btn--primary btn--block" :disabled="!isHost" @click="nextRound">
         {{ nextText }}
       </button>
       <button class="btn btn--ghost btn--block btn--sm" @click="logOpen = true">换牌记录</button>

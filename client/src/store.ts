@@ -107,8 +107,7 @@ export const isMyTurn = (): boolean =>
 
 export const isHost = (): boolean => Boolean(S.playerId) && S.hostId === S.playerId;
 
-export const canNextRound = (): boolean =>
-  Boolean(S.result) && (S.result!.nextDealerId === S.playerId || S.hostId === S.playerId);
+export const canNextRound = (): boolean => Boolean(S.result) && isHost();
 
 function applyState(p: StatePayload): void {
   const prevCommunity = S.community;

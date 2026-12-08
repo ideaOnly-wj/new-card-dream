@@ -67,6 +67,5 @@ export function settle(
     mins: minRows,
     trips,
     straightFlushes,
-    nextDealerId: minRows[0].playerId,
   };
 }
