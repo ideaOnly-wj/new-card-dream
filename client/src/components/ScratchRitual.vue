@@ -53,7 +53,7 @@ function autoReveal(): void {
   Sound.init();
   Sound.open();
   const from = p.value;
-  const dur = Math.max(280, 720 * (1 - from));
+  const dur = Math.max(520, 1250 * (1 - from));
   const t0 = performance.now();
   const step = (now: number): void => {
     const k = Math.min(1, (now - t0) / dur);
