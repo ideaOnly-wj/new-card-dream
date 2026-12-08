@@ -1,0 +1,640 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { cardName, cups } from '../cards';
+import { REDUCE, Sound, haptic } from '../sound';
+import { S, act, isMyTurn, leaveRoom, playerById, toast } from '../store';
+import { Card } from '../types';
+import CardViewer from './CardViewer.vue';
+import PlayingCard from './PlayingCard.vue';
+import ScratchRitual from './ScratchRitual.vue';
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const tableEl = ref<HTMLElement | null>(null);
+const fxLayerEl = ref<HTMLElement | null>(null);
+
+const dealing = ref(false);
+const dealStage = ref('');
+const dealtIds = ref<string[]>([]);
+const landingIds = ref<string[]>([]);
+const sleeveIncoming = ref(false);
+const commHidden = ref(false);
+const commDealIn = ref(false);
+
+const busy = ref<null | 'deal' | 'swapHand' | 'swapCommunity'>(null);
+const handGlow = ref(false);
+const glowComm = ref(false);
+const commFlip = ref(false);
+const commTension = ref(false);
+const showCallout = ref(false);
+const calloutText = ref('');
+
+const viewerOpen = ref(false);
+const scratchOpen = ref(false);
+const scratchCard = ref<Card | null>(null);
+let resolveScratch: ((seen: boolean) => void) | null = null;
+
+const peekOn = ref(false);
+let holdTimer: number | undefined;
+let pressed = false;
+let pressStart = 0;
+let peekActive = false;
+
+const currentPlayer = computed(() => playerById(S.currentPlayerId));
+const canAct = computed(() => isMyTurn() && !busy.value && !dealing.value && !S.pending);
+const canView = computed(
+  () =>
+    S.screen === 'table' &&
+    !busy.value &&
+    !dealing.value &&
+    !viewerOpen.value &&
+    !scratchOpen.value &&
+    Boolean(S.myHand)
+);
+
+const turnText = computed(() => {
+  if (dealing.value) return '发牌中…';
+  if (busy.value === 'swapHand') return '搓牌中…';
+  if (busy.value === 'swapCommunity') return '换底牌…';
+  if (isMyTurn() && !S.pending) return '轮到你说话 · 换牌后仍要点「过」';
+  const p = currentPlayer.value;
+  return p ? `轮到 ${p.name} 说话` : '等待开牌';
+});
+
+const badgeText = computed(() => {
+  if (dealing.value) return '发牌中';
+  return S.handUnseen ? '待看' : '已遮住';
+});
+
+const handHint = computed(() => {
+  if (dealing.value) return '发牌中…';
+  return S.handUnseen ? '新牌还没看\n点击细看 · 按住速看' : '点击细看 · 按住速看\n松手立即遮住';
+});
+
+const confirmInfo = computed(() => {
+  if (!S.pending) return null;
+  const mult = S.pending === 'swapHand' ? 1 : 2;
+  const label = S.pending === 'swapHand' ? '换手牌' : '换底牌';
+  const note =
+    S.pending === 'swapHand' ? '换完仍由你说话，别忘了点「过」' : '全场底牌更新，本圈进度归零';
+  return { label, mult, note, cupsText: cups(S.config.base * mult) };
+});
+
+const seatMeta = (p: { drinks: number; passed: boolean; swapHandCount: number; swapCommunityCount: number }) => {
+  const bits = [`${cups(p.drinks)} 杯`];
+  const swaps = p.swapHandCount + p.swapCommunityCount;
+  if (swaps > 0) bits.push(`换牌×${swaps}`);
+  else if (p.passed) bits.push('已过');
+  return bits.join(' · ');
+};
+
+/* ---------- 行动 ---------- */
+function requestAct(type: 'pass' | 'swapHand' | 'swapCommunity'): void {
+  if (!canAct.value) return;
+  Sound.init();
+  if (type === 'pass') {
+    act('pass');
+    return;
+  }
+  S.pending = type;
+  Sound.tick(1);
+}
+
+function confirmOk(): void {
+  const t = S.pending;
+  if (!t) return;
+  S.pending = null;
+  Sound.init();
+  act(t);
+}
+
+function confirmCancel(): void {
+  S.pending = null;
+}
+
+function toggleSound(): void {
+  S.soundOn = !S.soundOn;
+  Sound.enabled = S.soundOn;
+  if (S.soundOn) {
+    Sound.init();
+    Sound.tick(2);
+  }
+}
+
+/* ---------- 发牌演出工具（Web Animations，对齐原型） ---------- */
+type Box = { x: number; y: number; w: number; h: number };
+const doneAnim = (anim?: Animation): Promise<void> =>
+  anim ? anim.finished.catch(() => {}) : Promise.resolve();
+
+function boxOf(el: Element | null): Box {
+  if (!el) return { x: 0, y: 0, w: 0, h: 0 };
+  const r = el.getBoundingClientRect();
+  const base = tableEl.value?.getBoundingClientRect();
+  if (!base) return { x: r.left, y: r.top, w: r.width, h: r.height };
+  return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height };
+}
+
+const centerOf = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+
+function buildDeck(box: Box): HTMLElement {
+  const deck = document.createElement('div');
+  deck.className = 'fx-deck';
+  deck.style.cssText = `left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px`;
+  for (let i = 0; i < 4; i += 1) {
+    const c = document.createElement('div');
+    c.className = 'card card--community card--back';
+    c.style.cssText = `position:absolute;left:${i * 1.5}px;top:${-i * 2}px;width:100%;height:100%`;
+    deck.appendChild(c);
+  }
+  fxLayerEl.value?.appendChild(deck);
+  return deck;
+}
+
+function flyGhost(from: Box, to: Box, duration = 440, spin = -8) {
+  const ghost = document.createElement('div');
+  ghost.className = 'card card--seat card--back fx-ghost';
+  ghost.style.cssText = `left:${to.x}px;top:${to.y}px;width:${to.w}px;height:${to.h}px`;
+  const dx = centerOf(from).x - centerOf(to).x;
+  const dy = centerOf(from).y - centerOf(to).y;
+  const scale = from.w / Math.max(to.w, 1);
+  fxLayerEl.value?.appendChild(ghost);
+  const anim = ghost.animate(
+    [
+      { transform: `translate(${dx}px, ${dy}px) rotate(${spin}deg) scale(${scale})`, opacity: 0.92 },
+      { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1 },
+    ],
+    { duration, easing: 'cubic-bezier(.2, .85, .25, 1)', fill: 'both' }
+  );
+  return { ghost, anim };
+}
+
+function ripple(box: Box): void {
+  if (REDUCE) return;
+  const el = document.createElement('span');
+  el.className = 'fx-ripple';
+  el.style.left = `${centerOf(box).x}px`;
+  el.style.top = `${centerOf(box).y}px`;
+  fxLayerEl.value?.appendChild(el);
+  el.animate(
+    [
+      { transform: 'translate(-50%, -50%) scale(.26)', opacity: 0.55 },
+      { transform: 'translate(-50%, -50%) scale(1.7)', opacity: 0 },
+    ],
+    { duration: 720, easing: 'cubic-bezier(.2, .7, .3, 1)' }
+  ).finished.then(() => el.remove()).catch(() => {});
+}
+
+/* ---------- 发牌 / 换牌动画（由服务端状态驱动） ---------- */
+async function runDeal(): Promise<void> {
+  if (dealing.value) return;
+  Sound.init();
+  dealing.value = true;
+  busy.value = 'deal';
+  dealtIds.value = [];
+  landingIds.value = [];
+  sleeveIncoming.value = false;
+  commHidden.value = true;
+  commDealIn.value = false;
+  commTension.value = false;
+  dealStage.value = '洗牌…';
+
+  const table = tableEl.value;
+  const commCard = table?.querySelector<HTMLElement>('.community-card') ?? null;
+  const myCard = table?.querySelector<HTMLElement>('.my-card') ?? null;
+  const seatCards = table ? Array.from(table.querySelectorAll<HTMLElement>('.seats .seat .card')) : [];
+
+  if (!table || !commCard || !myCard || !fxLayerEl.value || REDUCE) {
+    dealtIds.value = S.players.map((p) => p.id);
+    commHidden.value = false;
+    dealing.value = false;
+    busy.value = null;
+    dealStage.value = '';
+    return;
+  }
+
+  try {
+    await wait(220);
+    const deckBox = boxOf(commCard);
+    const deck = buildDeck(deckBox);
+    deck.animate(
+      [
+        { opacity: 0, transform: 'translateY(10px) scale(.86)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 260, easing: 'ease-out', fill: 'both' }
+    );
+    Sound.shuffle();
+    await doneAnim(
+      deck.animate(
+        [
+          { transform: 'translateX(0) rotate(0)' },
+          { transform: 'translateX(-4px) rotate(-2.2deg)' },
+          { transform: 'translateX(4px) rotate(2.2deg)' },
+          { transform: 'translateX(-2px) rotate(-1deg)' },
+          { transform: 'none' },
+        ],
+        { duration: 920, easing: 'ease-in-out' }
+      )
+    );
+
+    const n = S.players.length;
+    const myIndex = S.players.findIndex((p) => p.id === S.playerId);
+    const di = S.players.findIndex((p) => p.id === S.dealerId);
+    const start = di >= 0 ? di : 0;
+
+    for (let k = 1; k <= n; k += 1) {
+      const idx = (start + k) % n;
+      const player = S.players[idx];
+      const target = idx === myIndex ? myCard : seatCards[idx];
+      dealStage.value = `发牌中 · ${k}/${n}`;
+
+      const { ghost, anim } = flyGhost(deckBox, boxOf(target), 440, -8);
+      Sound.deal();
+      await doneAnim(anim);
+      ghost.remove();
+      Sound.land();
+
+      dealtIds.value = [...dealtIds.value, player.id];
+      landingIds.value = [...landingIds.value, player.id];
+      setTimeout(() => {
+        landingIds.value = landingIds.value.filter((id) => id !== player.id);
+      }, 220);
+      if (idx === myIndex) {
+        sleeveIncoming.value = true;
+        setTimeout(() => (sleeveIncoming.value = false), 1000);
+      }
+      haptic(6);
+      await wait(360 + (idx === myIndex ? 140 : 0));
+    }
+
+    // 底牌悬念：灯光收紧、牌堆轻抬，再慢慢翻开
+    dealStage.value = '底牌 · 明牌';
+    commTension.value = true;
+    Sound.tension();
+    deck.animate(
+      [
+        { transform: 'none' },
+        { transform: 'translateY(-7px) scale(1.03)' },
+      ],
+      { duration: 900, easing: 'ease-in-out', fill: 'both' }
+    );
+    await wait(950);
+
+    commHidden.value = false;
+    commDealIn.value = true;
+    Sound.reveal();
+    haptic(12);
+    ripple(deckBox);
+    commTension.value = false;
+    deck.animate(
+      [
+        { opacity: 1, transform: 'translateY(-7px) scale(1.03)' },
+        { opacity: 0, transform: 'translateY(-22px) scale(1.08)' },
+      ],
+      { duration: 280, easing: 'ease-out', fill: 'forwards' }
+    ).finished.then(() => deck.remove()).catch(() => {});
+    await wait(560);
+
+    // 全部落定后给座位一次轻微回弹
+    landingIds.value = S.players.map((p) => p.id);
+    await wait(640);
+  } finally {
+    landingIds.value = [];
+    sleeveIncoming.value = false;
+    commTension.value = false;
+    dealtIds.value = S.players.map((p) => p.id);
+    commHidden.value = false;
+    fxLayerEl.value?.querySelectorAll('.fx-ghost, .fx-deck, .fx-ripple').forEach((el) => el.remove());
+    dealing.value = false;
+    busy.value = null;
+    dealStage.value = '';
+  }
+}
+
+function openScratch(card: Card): Promise<boolean> {
+  scratchCard.value = card;
+  scratchOpen.value = true;
+  return new Promise<boolean>((resolve) => {
+    resolveScratch = resolve;
+  });
+}
+
+function onScratchClose(seen: boolean): void {
+  scratchOpen.value = false;
+  S.handUnseen = !seen;
+  const r = resolveScratch;
+  resolveScratch = null;
+  scratchCard.value = null;
+  r?.(seen);
+}
+
+async function runHandSwap(): Promise<void> {
+  busy.value = 'swapHand';
+  S.pending = null;
+  Sound.drink();
+  haptic(18);
+  if (S.myHand) await openScratch(S.myHand);
+  busy.value = null;
+  handGlow.value = true;
+  setTimeout(() => (handGlow.value = false), 1300);
+}
+
+async function runCommunitySwap(): Promise<void> {
+  busy.value = 'swapCommunity';
+  S.pending = null;
+  Sound.drink();
+  haptic(24);
+  showCallout.value = true;
+  calloutText.value = '换底牌 · 全场底牌更新';
+  commTension.value = true;
+  Sound.open();
+  await wait(REDUCE ? 0 : 340);
+  calloutText.value = '新底牌…';
+  await wait(REDUCE ? 0 : 560);
+  commFlip.value = true;
+  Sound.flip();
+  Sound.reveal();
+  haptic(12);
+  calloutText.value = S.community ? `${cardName(S.community)} · 底牌已换` : '底牌已换';
+  commTension.value = false;
+  glowComm.value = true;
+  await wait(REDUCE ? 0 : 1000);
+  showCallout.value = false;
+  commFlip.value = false;
+  glowComm.value = false;
+  busy.value = null;
+}
+
+watch(
+  () => S.lastAction.seq,
+  () => {
+    const t = S.lastAction.type;
+    if (t === 'start' || t === 'next') runDeal();
+    else if (t === 'swapHand') {
+      // 换手牌后 currentPlayerId 仍是发起人，只有他需要搓开新手牌
+      if (S.currentPlayerId === S.playerId) runHandSwap();
+    }
+    else if (t === 'swapCommunity') runCommunitySwap();
+  },
+  { flush: 'post' }
+);
+
+/* ---------- 看牌：点击细看 / 按住速看 ---------- */
+function openViewer(): void {
+  if (!canView.value || viewerOpen.value) return;
+  Sound.init();
+  Sound.open();
+  haptic(8);
+  S.handUnseen = false;
+  viewerOpen.value = true;
+}
+
+function closeViewer(): void {
+  if (!viewerOpen.value) return;
+  viewerOpen.value = false;
+  Sound.mask();
+  haptic(6);
+  toast('手牌已遮住');
+}
+
+function sleeveDown(e: PointerEvent): void {
+  if (!canView.value) return;
+  e.preventDefault();
+  Sound.init();
+  pressed = true;
+  pressStart = performance.now();
+  clearTimeout(holdTimer);
+  holdTimer = window.setTimeout(() => {
+    if (!pressed) return;
+    peekActive = true;
+    peekOn.value = true;
+    Sound.open();
+    haptic(6);
+  }, 170);
+  try {
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  } catch {
+    /* 合成事件无真实指针 */
+  }
+}
+
+function sleeveUp(): void {
+  if (!pressed) return;
+  pressed = false;
+  clearTimeout(holdTimer);
+  if (peekActive) {
+    peekActive = false;
+    peekOn.value = false;
+    return;
+  }
+  if (performance.now() - pressStart < 900) openViewer();
+}
+
+function sleeveCancel(): void {
+  pressed = false;
+  clearTimeout(holdTimer);
+  if (peekActive) {
+    peekActive = false;
+    peekOn.value = false;
+  }
+}
+
+/* ---------- 切后台立即遮住 ---------- */
+function panicMask(): void {
+  if (viewerOpen.value) viewerOpen.value = false;
+  if (scratchOpen.value) {
+    scratchOpen.value = false;
+    S.handUnseen = true;
+    const r = resolveScratch;
+    resolveScratch = null;
+    scratchCard.value = null;
+    r?.(false);
+  }
+  peekOn.value = false;
+  peekActive = false;
+}
+
+function onVisibility(): void {
+  if (document.hidden) panicMask();
+}
+function onBlur(): void {
+  if (!document.hidden) panicMask();
+}
+
+onMounted(() => {
+  Sound.enabled = S.soundOn;
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('blur', onBlur);
+  // 组件挂载时若已经是发牌状态（首局 / 下一局），此时模板 ref 才可用，再播发牌演出
+  const t = S.lastAction.type;
+  if (t === 'start' || t === 'next') runDeal();
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibility);
+  window.removeEventListener('blur', onBlur);
+  clearTimeout(holdTimer);
+});
+</script>
+
+<template>
+  <section ref="tableEl" class="screen screen--table">
+    <header class="tabletop">
+      <span>房间 <b>{{ S.roomId }}</b></span>
+      <span class="tabletop__right">
+        <button
+          type="button"
+          class="soundbtn"
+          :class="{ 'is-off': !S.soundOn }"
+          :aria-pressed="S.soundOn"
+          :aria-label="S.soundOn ? '关闭音效' : '开启音效'"
+          @click="toggleSound"
+        >
+          ♪
+        </button>
+        <button type="button" class="leavebtn" @click="leaveRoom">离开</button>
+        <span><b>基数 {{ cups(S.config.base) }} 杯</b> · {{ S.players.length }} 人</span>
+      </span>
+    </header>
+
+    <ul class="seats">
+      <li
+        v-for="p in S.players"
+        :key="p.id"
+        class="seat"
+        :class="{
+          'is-turn': p.id === S.currentPlayerId && S.phase === 'playing' && !busy && !dealing,
+          'is-me': p.id === S.playerId,
+          'is-passed': p.passed,
+          'has-drink': p.drinks > 0,
+          'is-offline': !p.connected,
+          'is-dealt': landingIds.includes(p.id),
+        }"
+      >
+        <span class="seat__avatar" aria-hidden="true">{{ p.name.slice(-1) }}</span>
+        <span class="seat__meta">
+          <span class="seat__name">{{ p.name }}{{ p.id === S.playerId ? '（你）' : '' }}</span>
+          <span class="seat__drink">{{ seatMeta(p) }}</span>
+        </span>
+        <PlayingCard
+          size="seat"
+          back
+          class="seat-card"
+          :class="{
+            glow: handGlow && p.id === S.playerId,
+            'is-hidden': !dealtIds.includes(p.id),
+            land: landingIds.includes(p.id),
+          }"
+        />
+        <span v-if="p.id === S.dealerId" class="seat__badge">发牌</span>
+      </li>
+    </ul>
+
+    <div class="table-center">
+      <div class="community" :class="{ 'is-tension': commTension }">
+        <span class="community__label">底牌 · 明牌</span>
+        <div class="community__card">
+          <PlayingCard
+            :card="S.community"
+            size="community"
+            class="community-card"
+            :class="{
+              flip: commFlip,
+              glow: glowComm,
+              'deal-in': commDealIn,
+              'is-hidden': commHidden,
+            }"
+          />
+        </div>
+        <span v-if="showCallout" class="community__callout">{{ calloutText }}</span>
+        <span class="community__hint">所有人共享 · 换底牌喝 2×基数</span>
+      </div>
+      <div class="progress">
+        <template v-if="dealing">{{ dealStage || '发牌中…' }}</template>
+        <template v-else>
+          本圈已过 <b>{{ S.passStreak }}/{{ S.players.length }}</b> · 无人换牌即开牌
+        </template>
+      </div>
+      <div class="progress__dots">
+        <i
+          v-for="(_, i) in S.players"
+          :key="i"
+          :class="{
+            on: dealing ? i < dealtIds.length : i < S.passStreak,
+            pop: !dealing && i === S.passStreak - 1,
+          }"
+        ></i>
+      </div>
+    </div>
+
+    <footer class="actionbar">
+      <p class="turn" :class="{ 'is-me': isMyTurn() && !dealing && !busy }">{{ turnText }}</p>
+
+      <div v-if="confirmInfo" class="confirm">
+        <div class="confirm__text">
+          {{ confirmInfo.label }} · 喝
+          <b>{{ confirmInfo.mult }}×基数（{{ confirmInfo.cupsText }} 杯）</b><br />
+          <span style="color: var(--muted)">{{ confirmInfo.note }}</span>
+        </div>
+        <button type="button" @click="confirmCancel">算了</button>
+        <button type="button" class="ok" @click="confirmOk">确认{{ confirmInfo.label }}</button>
+      </div>
+
+      <div class="handzone">
+        <button
+          type="button"
+          class="sleeve"
+          :class="{ 'is-hint': canAct, 'is-incoming': sleeveIncoming }"
+          :disabled="!canView"
+          aria-label="点击查看手牌，按住快速查看"
+          @pointerdown="sleeveDown"
+          @pointerup="sleeveUp"
+          @pointercancel="sleeveCancel"
+          @contextmenu.prevent
+        >
+          <span class="sleeve__slot">
+            <PlayingCard
+              size="hand"
+              back
+              class="my-card"
+              :class="{
+                glow: handGlow,
+                'is-hidden': !dealtIds.includes(S.playerId),
+                land: landingIds.includes(S.playerId),
+              }"
+            />
+          </span>
+          <span class="peek" :class="{ 'is-on': peekOn }" aria-hidden="true">
+            <PlayingCard v-if="S.myHand" :card="S.myHand" size="peek" />
+          </span>
+          <span class="sleeve__badge"><i></i>{{ badgeText }}</span>
+          <span class="sleeve__pulse" aria-hidden="true"></span>
+        </button>
+        <div class="handzone__meta">
+          <b>你的手牌</b>
+          <span>{{ handHint }}</span>
+          <span class="handzone__privacy"><i></i>仅自己可见</span>
+        </div>
+        <button type="button" class="handzone__view" :disabled="!canView" @click="openViewer">
+          查看<small>细看</small>
+        </button>
+      </div>
+
+      <div class="buttons">
+        <button type="button" class="act" :disabled="!canAct" @click="requestAct('swapHand')">
+          换手牌<small>+1×基数</small>
+        </button>
+        <button type="button" class="act act--pass" :disabled="!canAct" @click="requestAct('pass')">
+          过<small>轮到下家</small>
+        </button>
+        <button type="button" class="act" :disabled="!canAct" @click="requestAct('swapCommunity')">
+          换底牌<small>+2×基数</small>
+        </button>
+      </div>
+    </footer>
+
+    <CardViewer v-if="viewerOpen" :card="S.myHand" @close="closeViewer" />
+    <ScratchRitual v-if="scratchOpen && scratchCard" :card="scratchCard" @close="onScratchClose" />
+    <div ref="fxLayerEl" class="fx-layer"></div>
+  </section>
+</template>

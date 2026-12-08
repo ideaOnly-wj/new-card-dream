@@ -1,0 +1,162 @@
+/* 音效全部用 WebAudio 合成，不依赖音频文件；减少动态效果时仍可静音 */
+
+type ToneOpts = {
+  type?: OscillatorType;
+  gain?: number;
+  slideTo?: number;
+  delay?: number;
+  attack?: number;
+};
+
+type NoiseOpts = {
+  gain?: number;
+  freq?: number;
+  q?: number;
+  type?: BiquadFilterType;
+  slideTo?: number;
+  delay?: number;
+};
+
+const AC = typeof window !== 'undefined' ? (window.AudioContext || (window as any).webkitAudioContext) : null;
+
+export const Sound = {
+  ctx: null as AudioContext | null,
+  enabled: true,
+
+  init(): AudioContext | null {
+    if (!this.enabled || !AC) return null;
+    if (!this.ctx) this.ctx = new AC();
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    return this.ctx;
+  },
+
+  tone(freq: number, dur: number, opts: ToneOpts = {}) {
+    const { type = 'sine', gain = 0.06, slideTo, delay = 0, attack = 0.006 } = opts;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(1, slideTo), t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.03);
+  },
+
+  noise(dur: number, opts: NoiseOpts = {}) {
+    const { gain = 0.06, freq = 1200, q = 1, type = 'bandpass', slideTo, delay = 0 } = opts;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime + delay;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.setValueAtTime(freq, t);
+    filter.Q.value = q;
+    if (slideTo) filter.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start(t);
+    src.stop(t + dur);
+  },
+
+  shuffle() {
+    if (!this.init()) return;
+    for (let i = 0; i < 8; i += 1) {
+      this.noise(0.08, { gain: 0.045, freq: 1600 + Math.random() * 1600, q: 0.8, delay: i * 0.075 });
+    }
+    this.tone(90, 0.2, { type: 'sine', gain: 0.03 });
+  },
+  /** 底牌悬念：灯光收紧时的上升紧张音 */
+  tension(duration = 900) {
+    if (!this.init()) return;
+    const steps = 6;
+    for (let i = 0; i < steps; i += 1) {
+      this.tone(220 + i * 36, 0.12, {
+        type: 'sine',
+        gain: 0.012 + i * 0.003,
+        delay: (duration / 1000) * (i / steps),
+      });
+    }
+  },
+  deal() {
+    if (!this.init()) return;
+    this.noise(0.09, { gain: 0.05, freq: 2600, q: 1.6 });
+    this.tone(150, 0.09, { type: 'triangle', gain: 0.022, slideTo: 90 });
+  },
+  land() {
+    if (!this.init()) return;
+    this.noise(0.05, { gain: 0.038, freq: 900, q: 2 });
+    this.tone(220, 0.06, { type: 'triangle', gain: 0.018 });
+  },
+  flip() {
+    if (!this.init()) return;
+    this.noise(0.2, { gain: 0.045, freq: 600, q: 0.7, slideTo: 2400 });
+    this.tone(120, 0.16, { gain: 0.028, slideTo: 70 });
+  },
+  reveal() {
+    if (!this.init()) return;
+    [880, 1320, 1760].forEach((f, i) => {
+      this.tone(f, 0.5 - i * 0.08, { type: 'sine', gain: 0.04 / (i + 1), delay: i * 0.04 });
+    });
+    this.tone(440, 0.6, { type: 'triangle', gain: 0.025 });
+  },
+  open() {
+    if (!this.init()) return;
+    this.noise(0.16, { gain: 0.035, freq: 1500, q: 0.9, slideTo: 3200 });
+  },
+  mask() {
+    if (!this.init()) return;
+    this.noise(0.12, { gain: 0.04, freq: 700, q: 0.8, slideTo: 200 });
+  },
+  rub() {
+    if (!this.init()) return;
+    this.noise(0.07, { gain: 0.014, freq: 900 + Math.random() * 600, q: 0.9 });
+  },
+  drink() {
+    if (!this.init()) return;
+    this.tone(180, 0.16, { type: 'sine', gain: 0.05, slideTo: 80 });
+    this.noise(0.06, { gain: 0.035, freq: 1200 });
+    this.tone(2400, 0.18, { type: 'triangle', gain: 0.012, delay: 0.02 });
+  },
+  lock() {
+    if (!this.init()) return;
+    this.noise(0.12, { gain: 0.06, freq: 300, q: 1 });
+    this.tone(70, 0.5, { type: 'sine', gain: 0.045, slideTo: 55 });
+  },
+  tick(i = 0) {
+    if (!this.init()) return;
+    this.tone(220 * Math.pow(1.1, i), 0.18, { type: 'triangle', gain: 0.026 });
+  },
+  gong() {
+    if (!this.init()) return;
+    this.tone(65, 1.6, { type: 'sine', gain: 0.075 });
+    this.tone(98, 1.4, { type: 'sine', gain: 0.028 });
+    this.noise(0.5, { gain: 0.02, freq: 220, q: 0.5 });
+  },
+};
+
+export function haptic(pattern: number | number[] = 10): void {
+  try {
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    navigator.vibrate?.(pattern);
+  } catch {
+    /* 忽略不支持的环境 */
+  }
+}
+
+export const REDUCE =
+  typeof window !== 'undefined' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;

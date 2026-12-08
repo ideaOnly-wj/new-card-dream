@@ -1,0 +1,145 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { cups } from '../cards';
+import { REDUCE, Sound, haptic } from '../sound';
+import { S } from '../store';
+import { ResultPayload, ResultRow } from '../types';
+import PlayingCard from './PlayingCard.vue';
+
+const props = defineProps<{ result: ResultPayload }>();
+const emit = defineEmits<{ (e: 'done'): void }>();
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const on = ref(false);
+const stage = ref<'intro' | 'reveal' | 'compare' | 'verdict'>('intro');
+const index = ref(0);
+
+const rowById = computed(() => new Map(props.result.rows.map((r) => [r.playerId, r])));
+
+const revealIds = computed(() => {
+  const ids = props.result.order;
+  const d = ids.indexOf(props.result.dealerId);
+  if (d < 0) return ids;
+  return ids.map((_, k) => ids[(d + k + 1) % ids.length]);
+});
+
+const currentRow = computed<ResultRow | undefined>(() => rowById.value.get(revealIds.value[index.value]));
+const mins = computed(() => props.result.rows.filter((r) => r.isMin));
+
+const eyebrow = computed(() => {
+  if (stage.value === 'intro') return '一圈全过';
+  if (stage.value === 'verdict') return '判决';
+  if (stage.value === 'compare') return '比牌';
+  return '开牌';
+});
+const title = computed(() => (stage.value === 'verdict' ? '最小' : '开牌'));
+const ticker = computed(() =>
+  stage.value === 'reveal' ? `开牌 ${index.value + 1} / ${revealIds.value.length}` : ''
+);
+
+const verdictNote = computed(() => {
+  const first = mins.value[0];
+  if (!first) return '';
+  const bits: string[] = [];
+  if (first.swapCups > 0) bits.push('含换牌时已喝的罚酒');
+  bits.push(`命中最小 ${first.mult}×基数`);
+  if (props.result.trips || props.result.straightFlushes) {
+    bits.push(`三同×${props.result.trips} · 顺金×${props.result.straightFlushes} 加底`);
+  }
+  if (mins.value.length > 1) {
+    bits.push(mins.value.map((m) => `${m.name} ${cups(m.total)} 杯`).join(' / '));
+  }
+  return bits.join(' · ');
+});
+
+const minCards = computed(() => {
+  const first = mins.value[0];
+  return first ? [first.hole, first.community, first.fantasy] : [];
+});
+
+onMounted(async () => {
+  requestAnimationFrame(() => (on.value = true));
+  Sound.init();
+  Sound.lock();
+  if (REDUCE) {
+    emit('done');
+    return;
+  }
+  await wait(900);
+  stage.value = 'reveal';
+  for (let i = 0; i < revealIds.value.length; i += 1) {
+    index.value = i;
+    Sound.tick(i);
+    if (revealIds.value[i] === S.playerId) haptic(10);
+    await wait(1050);
+  }
+  stage.value = 'compare';
+  Sound.lock();
+  await wait(1000);
+  stage.value = 'verdict';
+  Sound.gong();
+  haptic(mins.value.some((m) => m.playerId === S.playerId) ? [30, 60, 30] : 20);
+  await wait(2200);
+  emit('done');
+});
+</script>
+
+<template>
+  <div class="overlay showdown" :class="{ 'is-on': on }" role="dialog" aria-modal="true" aria-label="开牌">
+    <div class="overlay__scrim overlay__scrim--solid"></div>
+    <header class="showdown__top">
+      <p class="overlay__eyebrow">{{ eyebrow }}</p>
+      <h2 class="showdown__title">{{ title }}</h2>
+      <div class="showdown__comm"><PlayingCard :card="result.communityCard" size="showdown" /></div>
+    </header>
+
+    <div class="showdown__stage">
+      <p v-if="stage === 'intro'" class="showdown__compare">
+        开牌<span><i></i><i></i><i></i></span>
+      </p>
+
+      <div v-else-if="stage === 'reveal' && currentRow" class="reveal">
+        <div class="reveal__head">
+          <p class="reveal__name">
+            {{ currentRow.name }}<em v-if="currentRow.playerId === S.playerId">你</em>
+          </p>
+          <p class="reveal__type">{{ currentRow.typeLabel }}</p>
+        </div>
+        <div class="reveal__cards">
+          <div class="reveal__cell">
+            <PlayingCard :card="currentRow.hole" size="reveal" />
+            <span class="card-label">手牌</span>
+          </div>
+          <div class="reveal__cell">
+            <PlayingCard :card="currentRow.community" size="reveal" />
+            <span class="card-label">底牌</span>
+          </div>
+          <div class="reveal__cell reveal__cell--fantasy">
+            <PlayingCard :card="currentRow.fantasy" size="reveal" />
+            <span class="card-label">幻想牌</span>
+          </div>
+        </div>
+      </div>
+
+      <p v-else-if="stage === 'compare'" class="showdown__compare">
+        比牌中<span><i></i><i></i><i></i></span>
+      </p>
+
+      <div v-else-if="stage === 'verdict' && mins.length" class="verdict">
+        <p class="verdict__label">{{ mins.length > 1 ? '并列最小' : '本轮最小' }}</p>
+        <p class="verdict__names">
+          {{ mins.map((m) => m.name).join(' · ')
+          }}<em v-if="mins.some((m) => m.playerId === S.playerId)"> 你</em>
+        </p>
+        <div class="verdict__cards">
+          <PlayingCard v-for="(card, i) in minCards" :key="i" :card="card" size="verdict" />
+        </div>
+        <p class="verdict__drink">本轮共喝 <b>{{ cups(mins[0].total) }}</b> 杯</p>
+        <p class="verdict__note">{{ verdictNote }}</p>
+      </div>
+    </div>
+
+    <p class="showdown__ticker">{{ ticker }}</p>
+  </div>
+</template>

@@ -1,0 +1,228 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import http from 'node:http';
+import express from 'express';
+import { Server } from 'socket.io';
+import QRCode from 'qrcode';
+import {
+  applyAction,
+  buildState,
+  createRoom,
+  findPlayer,
+  findRoom,
+  getResult,
+  joinRoom,
+  leaveRoom,
+  markConnected,
+  nextRound,
+  setConfig,
+  startGame,
+  sweepRooms,
+  StateReason,
+  Room,
+} from './rooms';
+
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: { origin: true, credentials: true },
+  pingTimeout: 20000,
+});
+
+const clientDir = path.resolve(__dirname, '../dist-client');
+
+app.get('/healthz', (_req, res) => {
+  res.json({ ok: true, at: Date.now() });
+});
+
+if (fs.existsSync(clientDir)) {
+  app.use(express.static(clientDir));
+  app.get('*', (req, res) => {
+    if (req.path.startsWith('/socket.io')) return;
+    res.sendFile(path.join(clientDir, 'index.html'));
+  });
+}
+
+function joinUrlFor(room: Room, hostHeader?: string): string {
+  const host = hostHeader || `localhost:${PORT}`;
+  return `http://${host}/?r=${room.id}`;
+}
+
+async function qrDataUrl(url: string): Promise<string> {
+  try {
+    return await QRCode.toDataURL(url, {
+      margin: 1,
+      width: 360,
+      color: { dark: '#0b2620', light: '#ffffff' },
+    });
+  } catch {
+    return '';
+  }
+}
+
+function broadcastState(room: Room, reason: StateReason): void {
+  for (const p of room.players) {
+    if (!p.socketId) continue;
+    io.to(p.socketId).emit('game:state', buildState(room, p.id, reason));
+  }
+}
+
+function broadcastResult(room: Room): void {
+  const payload = getResult(room);
+  for (const p of room.players) {
+    if (p.socketId) io.to(p.socketId).emit('game:result', payload);
+  }
+}
+
+function fail(socketId: string, message: string): void {
+  io.to(socketId).emit('room:error', { message });
+}
+
+interface SocketBinding {
+  roomId?: string;
+  playerId?: string;
+}
+
+io.on('connection', (socket) => {
+  const data = socket.data as SocketBinding;
+
+  socket.on('room:create', async ({ name, config } = {}) => {
+    const { room, player } = createRoom(name, config);
+    player.socketId = socket.id;
+    player.connected = true;
+    socket.join(`room:${room.id}`);
+    data.roomId = room.id;
+    data.playerId = player.id;
+
+    const joinUrl = joinUrlFor(room, socket.handshake.headers.host);
+    socket.emit('room:created', {
+      roomId: room.id,
+      playerId: player.id,
+      joinUrl,
+      qrDataUrl: await qrDataUrl(joinUrl),
+      config: room.config,
+    });
+    broadcastState(room, 'created');
+  });
+
+  socket.on('room:join', ({ roomId, name } = {}) => {
+    const result = joinRoom(String(roomId ?? ''), name);
+    if ('error' in result) {
+      fail(socket.id, result.error);
+      return;
+    }
+    const { room, player } = result;
+    player.socketId = socket.id;
+    player.connected = true;
+    socket.join(`room:${room.id}`);
+    data.roomId = room.id;
+    data.playerId = player.id;
+
+    socket.emit('room:joined', {
+      roomId: room.id,
+      playerId: player.id,
+      joinUrl: joinUrlFor(room, socket.handshake.headers.host),
+      config: room.config,
+    });
+    broadcastState(room, 'joined');
+  });
+
+  socket.on('room:resume', async ({ roomId, playerId } = {}) => {
+    const room = findRoom(String(roomId ?? ''));
+    if (!room) {
+      fail(socket.id, '房间已经关了，重新建房吧');
+      return;
+    }
+    const player = findPlayer(room, String(playerId ?? ''));
+    if (!player) {
+      fail(socket.id, '找不到你的座位，重新进房吧');
+      return;
+    }
+    markConnected(room, player.id, socket.id, true);
+    socket.join(`room:${room.id}`);
+    data.roomId = room.id;
+    data.playerId = player.id;
+
+    const joinUrl = joinUrlFor(room, socket.handshake.headers.host);
+    socket.emit('room:resumed', {
+      roomId: room.id,
+      playerId: player.id,
+      joinUrl,
+      qrDataUrl: await qrDataUrl(joinUrl),
+      config: room.config,
+    });
+    broadcastState(room, 'resumed');
+    if (room.phase === 'result') socket.emit('game:result', getResult(room));
+  });
+
+  socket.on('room:leave', () => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    const playerId = data.playerId;
+    data.roomId = undefined;
+    data.playerId = undefined;
+    if (!room || !playerId) return;
+    const res = leaveRoom(room, playerId);
+    if (!res.ok) return fail(socket.id, res.error);
+    socket.leave(`room:${room.id}`);
+    if (res.roomGone) return;
+    broadcastState(room, 'leave');
+    // 结算页的下一局发牌人可能变了，重发一次让剩下的人还能开局
+    if (room.phase === 'result') broadcastResult(room);
+  });
+
+  socket.on('room:config', (config) => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = setConfig(room, data.playerId, config);
+    if (!res.ok) return fail(socket.id, res.error);
+    broadcastState(room, 'created');
+  });
+
+  socket.on('game:start', () => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = startGame(room, data.playerId);
+    if (!res.ok) return fail(socket.id, res.error);
+    broadcastState(room, 'start');
+  });
+
+  socket.on('game:action', ({ type } = {}) => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = applyAction(room, data.playerId, type);
+    if (!res.ok) return fail(socket.id, res.error);
+    if (res.ended) {
+      broadcastState(room, 'pass');
+      broadcastResult(room);
+      return;
+    }
+    broadcastState(room, type as StateReason);
+  });
+
+  socket.on('game:next', () => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = nextRound(room, data.playerId);
+    if (!res.ok) return fail(socket.id, res.error);
+    broadcastState(room, 'next');
+  });
+
+  socket.on('disconnect', () => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return;
+    const player = findPlayer(room, data.playerId);
+    // 刷新页面时旧 socket 可能晚于新 socket 的 resume 才断开，避免把新连接顶掉
+    if (!player || player.socketId !== socket.id) return;
+    markConnected(room, data.playerId, socket.id, false);
+    broadcastState(room, 'leave');
+  });
+});
+
+setInterval(() => sweepRooms(), 30 * 60 * 1000).unref();
+
+server.listen(PORT, HOST, () => {
+  console.log(`梦幻炸金花 · http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+});
