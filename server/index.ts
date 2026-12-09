@@ -90,6 +90,7 @@ function clearTurnTimer(roomId: string): void {
 function scheduleTurn(room: Room): void {
   clearTurnTimer(room.id);
   room.turnDeadline = null;
+  if (!room.config.countdown) return;
   const current =
     room.phase === 'playing' && room.currentPlayerId ? findPlayer(room, room.currentPlayerId) : undefined;
   if (!current || current.isBot) return;

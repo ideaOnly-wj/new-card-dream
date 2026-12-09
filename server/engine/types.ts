@@ -24,6 +24,12 @@ export interface GameConfig {
   base: number;
   /** 最小者梯度倍数：第 i 小的人用 multipliers[i]，越界沿用最后一个 */
   multipliers: number[];
+  /** 换手牌罚酒份数（× base） */
+  swapHandUnits: number;
+  /** 换底牌罚酒份数（× base） */
+  swapCommunityUnits: number;
+  /** 是否启用回合倒计时（默认关闭，开启后超时自动过牌） */
+  countdown: boolean;
 }
 
 export interface ScorePlayer {

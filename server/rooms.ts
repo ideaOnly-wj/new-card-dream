@@ -121,6 +121,8 @@ export interface ResultPayload {
   roomId: string;
   base: number;
   multipliers: number[];
+  swapHandUnits: number;
+  swapCommunityUnits: number;
   communityCard: Card;
   trips: number;
   straightFlushes: number;
@@ -131,7 +133,13 @@ export interface ResultPayload {
   round: number;
 }
 
-export const DEFAULT_CONFIG: GameConfig = { base: 0.5, multipliers: [6] };
+export const DEFAULT_CONFIG: GameConfig = {
+  base: 0.5,
+  multipliers: [6],
+  swapHandUnits: 1,
+  swapCommunityUnits: 2,
+  countdown: false,
+};
 export const MAX_PLAYERS = 8;
 
 const rooms = new Map<string, Room>();
@@ -153,6 +161,11 @@ function uniqueName(room: Room, base: string): string {
   }
 }
 
+function unitValue(raw: unknown, fallback: number, max: number): number {
+  const n = Math.round(Number(raw));
+  return Number.isFinite(n) ? Math.min(max, Math.max(1, n)) : fallback;
+}
+
 function sanitizeConfig(raw: unknown): GameConfig {
   const input = (raw ?? {}) as Partial<GameConfig>;
   const base = Number(input.base);
@@ -162,6 +175,10 @@ function sanitizeConfig(raw: unknown): GameConfig {
   return {
     base: Number.isFinite(base) && base > 0 ? Math.min(base, 100) : DEFAULT_CONFIG.base,
     multipliers: multipliers.length > 0 ? multipliers : DEFAULT_CONFIG.multipliers.slice(),
+    swapHandUnits: unitValue(input.swapHandUnits, DEFAULT_CONFIG.swapHandUnits, 10),
+    swapCommunityUnits: unitValue(input.swapCommunityUnits, DEFAULT_CONFIG.swapCommunityUnits, 20),
+    // 旧客户端不带这个字段，按默认关闭处理
+    countdown: input.countdown === true,
   };
 }
 
@@ -448,7 +465,7 @@ export function applyAction(room: Room, playerId: string, rawType: unknown): Act
     room.pendingSwap = null;
     const before = player.holeCard as Card;
     player.holeCard = offer.card;
-    player.drinks += room.config.base;
+    player.drinks += room.config.base * room.config.swapHandUnits;
     player.swapHandCount += 1;
     room.swapLog.push({
       playerId,
@@ -457,8 +474,7 @@ export function applyAction(room: Room, playerId: string, rawType: unknown): Act
       before,
       after: offer.card,
     });
-    // 换牌后当前玩家继续说话，直到「过」；同时重置一圈进度
-    resetCircle(room);
+    // 换牌后当前玩家继续说话，直到「过」；只换自己的手牌，不重置一圈进度
     room.currentPlayerId = playerId;
     return { ok: true, ended: false };
   }
@@ -466,7 +482,7 @@ export function applyAction(room: Room, playerId: string, rawType: unknown): Act
   // 换底牌：即时罚酒、立即生效
   const before = room.communityCard;
   const drawn = room.deck.draw();
-  player.drinks += room.config.base * 2;
+  player.drinks += room.config.base * room.config.swapCommunityUnits;
   player.swapCommunityCount += 1;
   room.communityCard = drawn;
   room.swapLog.push({
@@ -523,6 +539,8 @@ function computeResult(room: Room): ResultPayload {
     roomId: room.id,
     base: room.config.base,
     multipliers: room.config.multipliers,
+    swapHandUnits: room.config.swapHandUnits,
+    swapCommunityUnits: room.config.swapCommunityUnits,
     communityCard: room.communityCard as Card,
     trips: res.trips,
     straightFlushes: res.straightFlushes,

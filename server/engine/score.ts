@@ -39,7 +39,8 @@ export function settle(
     const isMin = order !== undefined;
     const mult = isMin ? multipliers[Math.min(order, multipliers.length - 1)] : 0;
     const swapCups = round(
-      player.swapHandCount * config.base + player.swapCommunityCount * config.base * 2
+      player.swapHandCount * config.base * config.swapHandUnits +
+        player.swapCommunityCount * config.base * config.swapCommunityUnits
     );
     const minCups = round(mult * config.base);
     const bonus = isMin ? round(bonusUnits * config.base) : 0;

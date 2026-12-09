@@ -56,7 +56,13 @@ export const S = reactive({
   playerId: '',
   name: cachedName,
 
-  config: { base: 0.5, multipliers: [6] } as GameConfig,
+  config: {
+    base: 0.5,
+    multipliers: [6],
+    swapHandUnits: 1,
+    swapCommunityUnits: 2,
+    countdown: false,
+  } as GameConfig,
   hostId: '',
   dealerId: '',
   currentPlayerId: '',

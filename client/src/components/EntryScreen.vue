@@ -102,8 +102,8 @@ function onJoin(): void {
     <div class="entry__foot">
       <ul class="entry__rules">
         <li>每人 1 张手牌 + 1 张明底牌 + 1 张幻想牌</li>
-        <li>过免费；换手牌喝 1×基数，换底牌喝 2×基数</li>
-        <li>一圈全过且无人换牌就开牌，最小的人按约定倍数喝</li>
+        <li>过免费；换手牌、换底牌按房主设定的份数喝</li>
+        <li>一圈全过就开牌（换底牌会重新计圈），最小的人按约定份数喝</li>
       </ul>
 
       <button type="button" class="rulesbtn" @click="S.rulesOpen = true">规则与牌型 ›</button>

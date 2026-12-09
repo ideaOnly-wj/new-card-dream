@@ -65,7 +65,7 @@ const verdictNote = computed(() => {
   if (!first) return '';
   const bits: string[] = [];
   if (first.swapCups > 0) bits.push('含换牌时已喝的罚酒');
-  bits.push(`命中最小 ${first.mult}×基数`);
+  bits.push(`命中最小 ${first.mult} 份`);
   const bonus: string[] = [];
   if (props.result.trips) bonus.push(`豹子×${props.result.trips}`);
   if (props.result.straightFlushes) bonus.push(`同花顺×${props.result.straightFlushes}`);

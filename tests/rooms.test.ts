@@ -13,6 +13,7 @@ import {
   leaveRoom,
   nextRound,
   removePlayer,
+  setConfig,
   startGame,
 } from '../server/rooms';
 
@@ -210,7 +211,7 @@ describe('换手牌两步：抽候选牌 → 收下/放弃', () => {
     expect(applyAction(room, b.id, 'swapCommunity').ok).toBe(false);
   });
 
-  it('收下候选牌才真正换牌、罚酒、记记录，并重置一圈进度', () => {
+  it('收下候选牌才真正换牌、罚酒、记记录，且不重置一圈进度', () => {
     const { room, player: a } = createRoom('A');
     const b = add(room.id, 'B');
     const c = add(room.id, 'C');
@@ -219,9 +220,8 @@ describe('换手牌两步：抽候选牌 → 收下/放弃', () => {
 
     applyAction(room, b.id, 'pass');
     applyAction(room, c.id, 'pass');
-    // D 换手牌（走完两步）以重置进度，再过两轮回到 B
-    applyAction(room, d.id, 'swapHand');
-    applyAction(room, d.id, 'swapHandAccept');
+    // D 换底牌会重置进度，再各自过一轮，回到 B 且已过 2 人
+    applyAction(room, d.id, 'swapCommunity');
     applyAction(room, d.id, 'pass');
     applyAction(room, a.id, 'pass');
     expect(room.currentPlayerId).toBe(b.id);
@@ -243,9 +243,13 @@ describe('换手牌两步：抽候选牌 → 收下/放弃', () => {
       before: original,
       after: offer,
     });
-    expect(room.passStreak).toBe(0);
+    expect(room.passStreak).toBe(2);
     expect(room.currentPlayerId).toBe(b.id);
     expect(buildState(room, b.id, 'swapHand').offeredCard).toBeNull();
+
+    // 换手牌不重置进度：B 过完只剩 C，C 过完立刻开牌
+    expect(applyAction(room, b.id, 'pass')).toEqual({ ok: true, ended: false });
+    expect(applyAction(room, c.id, 'pass')).toEqual({ ok: true, ended: true });
   });
 
   it('没有候选牌时不能直接收下', () => {
@@ -312,6 +316,40 @@ describe('同桌重名', () => {
     expect(add(room.id, '阿伟').name).toBe('阿伟·2');
     expect(add(room.id, '阿伟').name).toBe('阿伟·3');
     expect(add(room.id, '阿伟·2').name).toBe('阿伟·2·2');
+  });
+});
+
+describe('房主设置', () => {
+  it('可开启倒计时，旧客户端不传时默认关闭', () => {
+    const { room, player: host } = createRoom('A', undefined);
+    expect(room.config.countdown).toBe(false);
+    expect(setConfig(room, host.id, { base: 1, multipliers: [6], countdown: true }).ok).toBe(true);
+    expect(buildState(room, host.id, 'created').config.countdown).toBe(true);
+    expect(setConfig(room, host.id, { base: 1, multipliers: [6] }).ok).toBe(true);
+    expect(room.config.countdown).toBe(false);
+  });
+
+  it('换牌罚酒按房主设置的份数结算，并随结算下发', () => {
+    const { room, player: host } = createRoom('A', undefined);
+    const b = add(room.id, 'B');
+    const ok = setConfig(room, host.id, {
+      base: 2,
+      multipliers: [6],
+      swapHandUnits: 3,
+      swapCommunityUnits: 5,
+    });
+    expect(ok.ok).toBe(true);
+    startGame(room, host.id); // 从 B 开始
+
+    applyAction(room, b.id, 'swapHand');
+    applyAction(room, b.id, 'swapHandAccept');
+    expect(b.drinks).toBe(6);
+    applyAction(room, b.id, 'swapCommunity');
+    expect(b.drinks).toBe(16);
+
+    const result = getResult(room);
+    expect(result.swapHandUnits).toBe(3);
+    expect(result.swapCommunityUnits).toBe(5);
   });
 });
 

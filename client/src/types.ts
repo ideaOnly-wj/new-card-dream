@@ -12,6 +12,12 @@ export type HandType = 'trips' | 'straightFlush' | 'flush' | 'straight' | 'pair'
 export interface GameConfig {
   base: number;
   multipliers: number[];
+  /** 换手牌罚酒份数 */
+  swapHandUnits: number;
+  /** 换底牌罚酒份数 */
+  swapCommunityUnits: number;
+  /** 是否启用回合倒计时（默认关闭，开启后超时自动过牌） */
+  countdown: boolean;
 }
 
 export type Phase = 'lobby' | 'playing' | 'result';
@@ -83,6 +89,8 @@ export interface ResultPayload {
   roomId: string;
   base: number;
   multipliers: number[];
+  swapHandUnits: number;
+  swapCommunityUnits: number;
   communityCard: Card;
   trips: number;
   straightFlushes: number;

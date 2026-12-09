@@ -106,11 +106,11 @@ const handHint = computed(() => {
 
 const confirmInfo = computed(() => {
   if (!S.pending) return null;
-  const mult = S.pending === 'swapHand' ? 1 : 2;
+  const mult = S.pending === 'swapHand' ? S.config.swapHandUnits : S.config.swapCommunityUnits;
   const label = S.pending === 'swapHand' ? '换手牌' : '换底牌';
   const note =
     S.pending === 'swapHand'
-      ? '抽一张新牌搓开看过后收下，收下才换牌'
+      ? '抽一张新牌搓开看过后收下，收下即换牌，不重算本圈'
       : '全场底牌更新，本圈进度归零';
   const okText = S.pending === 'swapHand' ? '抽一张新牌' : `确认${label}`;
   return { label, mult, note, okText, cupsText: cups(S.config.base * mult) };
@@ -618,7 +618,7 @@ onBeforeUnmount(() => {
         >
           快
         </button>
-        <span><b>基数 {{ cups(S.config.base) }} 杯</b> · {{ playingCount }} 人</span>
+        <span><b>每份 {{ cups(S.config.base) }} 杯</b> · {{ playingCount }} 人</span>
       </span>
     </header>
 
@@ -681,12 +681,12 @@ onBeforeUnmount(() => {
           />
         </div>
         <span v-if="showCallout" class="community__callout">{{ calloutText }}</span>
-        <span class="community__hint">所有人共享 · 换底牌喝 2×基数</span>
+        <span class="community__hint">所有人共享 · 换底牌喝 {{ S.config.swapCommunityUnits }} 份</span>
       </div>
       <div class="progress">
         <template v-if="dealing">{{ dealStage || '发牌中…' }}</template>
         <template v-else>
-          本圈已过 <b>{{ S.passStreak }}/{{ playingCount }}</b> · 无人换牌即开牌
+          本圈已过 <b>{{ S.passStreak }}/{{ playingCount }}</b> · 一圈全过即开牌
         </template>
       </div>
       <div class="progress__dots">
@@ -712,7 +712,7 @@ onBeforeUnmount(() => {
       <div v-if="confirmInfo" class="confirm">
         <div class="confirm__text">
           {{ confirmInfo.label }} · 喝
-          <b>{{ confirmInfo.mult }}×基数（{{ confirmInfo.cupsText }} 杯）</b><br />
+          <b>{{ confirmInfo.mult }} 份（{{ confirmInfo.cupsText }} 杯）</b><br />
           <span style="color: var(--muted)">{{ confirmInfo.note }}</span>
         </div>
         <button type="button" @click="confirmCancel">算了</button>
@@ -761,13 +761,13 @@ onBeforeUnmount(() => {
 
       <div v-if="!S.spectating" class="buttons">
         <button type="button" class="act" :disabled="!canAct" @click="requestAct('swapHand')">
-          换手牌<small>+1×基数</small>
+          换手牌<small>+{{ S.config.swapHandUnits }} 份</small>
         </button>
         <button type="button" class="act act--pass" :disabled="!canAct" @click="requestAct('pass')">
           过<small>轮到下家</small>
         </button>
         <button type="button" class="act" :disabled="!canAct" @click="requestAct('swapCommunity')">
-          换底牌<small>+2×基数</small>
+          换底牌<small>+{{ S.config.swapCommunityUnits }} 份</small>
         </button>
       </div>
     </footer>

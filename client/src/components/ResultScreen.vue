@@ -38,19 +38,21 @@ const subText = computed(() => {
   const comm = res.value.communityCard;
   const sym = SUIT[comm.s].sym;
   const bonus = bonusText.value ? ` · ${bonusText.value}` : '';
-  return `底牌 ${rankLabel(comm.r)}${sym} · 基数 ${cups(res.value.base)} 杯${bonus}`;
+  return `底牌 ${rankLabel(comm.r)}${sym} · 每份 ${cups(res.value.base)} 杯${bonus}`;
 });
 
 function breakdown(r: ResultRow): string {
   const base = res.value?.base ?? 0;
+  const handUnits = res.value?.swapHandUnits ?? 1;
+  const commUnits = res.value?.swapCommunityUnits ?? 2;
   const bits: string[] = [];
   if (r.swapHandCount) {
-    bits.push(`换手牌×${r.swapHandCount} → ${cups(r.swapHandCount * base)} 杯`);
+    bits.push(`换手牌×${r.swapHandCount} → ${cups(r.swapHandCount * base * handUnits)} 杯`);
   }
   if (r.swapCommunityCount) {
-    bits.push(`换底牌×${r.swapCommunityCount} → ${cups(r.swapCommunityCount * base * 2)} 杯`);
+    bits.push(`换底牌×${r.swapCommunityCount} → ${cups(r.swapCommunityCount * base * commUnits)} 杯`);
   }
-  if (r.isMin) bits.push(`命中最小 ${r.mult}×基数 → ${cups(r.minCups)} 杯`);
+  if (r.isMin) bits.push(`命中最小 ${r.mult} 份 → ${cups(r.minCups)} 杯`);
   if (r.bonus && res.value) {
     bits.push(`加底 ${bonusText.value} → ${cups(r.bonus)} 杯`);
   }

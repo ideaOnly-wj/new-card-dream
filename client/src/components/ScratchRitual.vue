@@ -33,7 +33,7 @@ const cue = computed(() => {
   return '按住牌面，慢慢向下搓';
 });
 const hint = computed(() =>
-  done.value ? '收下即替换手牌并喝 1×基数' : '搓到三成会自动翻开 · 中途松手不会消失'
+  done.value ? '收下即替换手牌并喝 1 份' : '搓到三成会自动翻开 · 中途松手不会消失'
 );
 
 function finish(): void {
@@ -120,7 +120,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
   <div class="overlay ritual" :class="{ 'is-on': on }" role="dialog" aria-modal="true" aria-label="搓开新手牌">
     <div class="overlay__scrim"></div>
     <header class="ritual__head">
-      <p class="overlay__eyebrow">换手牌 · 喝 1×基数</p>
+      <p class="overlay__eyebrow">换手牌 · 喝 1 份</p>
       <h2 class="ritual__title">你的新牌</h2>
     </header>
     <div class="ritual__stage">

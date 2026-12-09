@@ -4,7 +4,13 @@ import { settle } from '../server/engine/score';
 import { Card, GameConfig, ScorePlayer } from '../server/engine/types';
 
 const c = (r: number, s: Card['s']): Card => ({ r, s });
-const cfg = (base = 0.5, multipliers: number[] = [6]): GameConfig => ({ base, multipliers });
+const cfg = (base = 0.5, multipliers: number[] = [6]): GameConfig => ({
+  base,
+  multipliers,
+  swapHandUnits: 1,
+  swapCommunityUnits: 2,
+  countdown: false,
+});
 const p = (id: string, opts: Partial<ScorePlayer> = {}): ScorePlayer => ({
   id,
   name: id,
