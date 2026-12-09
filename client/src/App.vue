@@ -6,6 +6,7 @@ import ResultScreen from './components/ResultScreen.vue';
 import RulesSheet from './components/RulesSheet.vue';
 import ShowdownOverlay from './components/ShowdownOverlay.vue';
 import TableScreen from './components/TableScreen.vue';
+import ThemeSheet from './components/ThemeSheet.vue';
 import { finishShowdown, S } from './store';
 </script>
 
@@ -18,6 +19,7 @@ import { finishShowdown, S } from './store';
 
     <ShowdownOverlay v-if="S.showdown && S.result" :result="S.result" @done="finishShowdown" />
     <RulesSheet v-if="S.rulesOpen" @close="S.rulesOpen = false" />
+    <ThemeSheet v-if="S.themeOpen" @close="S.themeOpen = false" />
     <LeaveConfirm v-if="S.confirmLeave" @cancel="S.confirmLeave = false" />
 
     <div class="conn" :class="{ 'is-on': S.reconnecting }">重连中…</div>

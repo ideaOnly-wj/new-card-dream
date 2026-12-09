@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Deck } from './engine/deck';
-import { evaluateHand, handTypeLabel } from './engine/hand';
+import { compareHands, evaluateHand, handTypeLabel } from './engine/hand';
 import { settle } from './engine/score';
 import { Card, EvaluatedHand, GameConfig, HandType } from './engine/types';
 
@@ -17,6 +17,7 @@ export type StateReason =
   | 'swapCommunity'
   | 'leave'
   | 'timeout'
+  | 'seat'
   | 'next';
 
 export interface ServerPlayer {
@@ -31,6 +32,8 @@ export interface ServerPlayer {
   drinks: number;
   isBot: boolean;
   spectating: boolean;
+  /** 座位号 1-8，入座时定下，有人离席也不重排；只有大厅换座才交换 */
+  seat: number;
 }
 
 export interface Room {
@@ -47,6 +50,8 @@ export interface Room {
   swapLog: SwapEntry[];
   /** 已抽出、等待本人收下或放弃的候选手牌 */
   pendingSwap: { playerId: string; card: Card } | null;
+  /** 非房主发起的换座申请，等房主批准；批准后交换两人座次 */
+  pendingSeat: { fromId: string; toId: string } | null;
   /** 当前回合自动过牌的截止时间，由 server/index.ts 维护 */
   turnDeadline: number | null;
   /** 第几局（发一次牌 +1），客户端用它累计今晚酒量，避免重复结算 */
@@ -96,6 +101,8 @@ export interface StatePayload {
   /** 本人的「手牌 + 底牌」按规则自动补出的最优幻想（只给本人看，用于看牌时明示） */
   myBest: { label: string; fantasy: Card } | null;
   turnDeadline: number | null;
+  /** 待房主批准的换座申请（全场可见，由房主操作） */
+  seatRequest: { fromId: string; toId: string } | null;
 }
 
 export interface ResultRow {
@@ -203,7 +210,23 @@ function newPlayer(name: string, isBot = false): ServerPlayer {
     drinks: 0,
     isBot,
     spectating: false,
+    seat: 0,
   };
+}
+
+/** 入座拿最小的空号；别人离席只是空出号，不会让谁重排 */
+function takeSeat(room: Room, player: ServerPlayer): void {
+  for (let n = 1; n <= MAX_PLAYERS; n += 1) {
+    if (!room.players.some((p) => p.seat === n)) {
+      player.seat = n;
+      return;
+    }
+  }
+}
+
+/** 座次数组按座位号排好，发牌与说话顺序即顺时针 */
+function sortBySeat(room: Room): void {
+  room.players.sort((a, b) => a.seat - b.seat);
 }
 
 export function findRoom(roomId: string): Room | undefined {
@@ -223,6 +246,7 @@ export function createRoom(
   rawConfig: unknown
 ): { room: Room; player: ServerPlayer } {
   const player = newPlayer(rawName as string);
+  player.seat = 1;
   const room: Room = {
     id: newRoomId(),
     hostId: player.id,
@@ -236,6 +260,7 @@ export function createRoom(
     passStreak: 0,
     swapLog: [],
     pendingSwap: null,
+    pendingSeat: null,
     turnDeadline: null,
     round: 0,
     createdAt: Date.now(),
@@ -249,9 +274,13 @@ export function addBot(room: Room, playerId: string): StartResult {
   if (room.phase !== 'lobby') return { ok: false, error: '开局后不能再加机器人' };
   if (playerId !== room.hostId) return { ok: false, error: '只有建房的人能加机器人' };
   if (room.players.length >= MAX_PLAYERS) return { ok: false, error: '房间满了' };
-  let n = room.players.filter((p) => p.isBot).length + 1;
+  // 机器人名也按顺位补：减掉中间的 Bot2 后，下一个加回来的就叫 Bot2
+  let n = 1;
   while (room.players.some((p) => p.name === `Bot${n}`)) n += 1;
-  room.players.push(newPlayer(`Bot${n}`, true));
+  const bot = newPlayer(`Bot${n}`, true);
+  takeSeat(room, bot);
+  room.players.push(bot);
+  sortBySeat(room);
   room.lastActivity = Date.now();
   return { ok: true };
 }
@@ -271,8 +300,71 @@ export function removePlayer(room: Room, hostId: string, rawTargetId?: unknown):
   if (!target) return { ok: false, error: targetId ? '这个人已经不在房间里了' : '没有机器人可以减' };
   if (target.id === hostId) return { ok: false, error: '不能移出自己' };
   room.players.splice(room.players.indexOf(target), 1);
+  if (room.pendingSeat && (room.pendingSeat.fromId === target.id || room.pendingSeat.toId === target.id)) {
+    room.pendingSeat = null;
+  }
   room.lastActivity = Date.now();
   return { ok: true, removed: target };
+}
+
+export type SeatSwapResult =
+  | { ok: true; pending: boolean }
+  | { ok: false; error: string };
+
+/** 交换两个玩家的座位：座位号跟着人换，数组保持按座位号排 */
+function swapSeats(room: Room, aId: string, bId: string): void {
+  const a = room.players.find((p) => p.id === aId);
+  const b = room.players.find((p) => p.id === bId);
+  if (!a || !b || a === b) return;
+  [a.seat, b.seat] = [b.seat, a.seat];
+  sortBySeat(room);
+}
+
+/**
+ * 申请换座。座位顺序决定发牌/说话顺序，故只在开局前有效。
+ * 房主发起直接生效；其他玩家发起则挂起等房主批准。
+ */
+export function requestSeatSwap(room: Room, playerId: string, rawTargetId: unknown): SeatSwapResult {
+  if (room.phase !== 'lobby') return { ok: false, error: '开局后才能换座' };
+  const me = findPlayer(room, playerId);
+  const targetId = String(rawTargetId ?? '');
+  const target = findPlayer(room, targetId);
+  if (!me || !target) return { ok: false, error: '这个座位已经没人了' };
+  if (me.id === target.id) return { ok: false, error: '不能和自己换座' };
+  room.lastActivity = Date.now();
+  if (playerId === room.hostId) {
+    swapSeats(room, me.id, target.id);
+    room.pendingSeat = null;
+    return { ok: true, pending: false };
+  }
+  room.pendingSeat = { fromId: me.id, toId: target.id };
+  return { ok: true, pending: true };
+}
+
+/** 房主直接摆座位：把任意两个人互换（可以包括自己），不必自己先坐上去 */
+export function hostSwapSeats(room: Room, hostId: string, rawAId: unknown, rawBId: unknown): SeatSwapResult {
+  if (hostId !== room.hostId) return { ok: false, error: '只有房主能安排座位' };
+  if (room.phase !== 'lobby') return { ok: false, error: '开局后才能换座' };
+  const a = findPlayer(room, String(rawAId ?? ''));
+  const b = findPlayer(room, String(rawBId ?? ''));
+  if (!a || !b) return { ok: false, error: '这个座位已经没人了' };
+  if (a.id === b.id) return { ok: false, error: '不能和自己换座' };
+  room.lastActivity = Date.now();
+  room.pendingSeat = null;
+  swapSeats(room, a.id, b.id);
+  return { ok: true, pending: false };
+}
+
+/** 房主批准或拒绝换座申请 */
+export function resolveSeatSwap(room: Room, hostId: string, approve: boolean): SeatSwapResult {
+  if (hostId !== room.hostId) return { ok: false, error: '只有房主能处理换座申请' };
+  const req = room.pendingSeat;
+  if (!req) return { ok: false, error: '没有待处理的换座申请' };
+  if (room.phase !== 'lobby') return { ok: false, error: '开局后才能换座' };
+  room.pendingSeat = null;
+  room.lastActivity = Date.now();
+  if (approve) swapSeats(room, req.fromId, req.toId);
+  return { ok: true, pending: false };
 }
 
 export function joinRoom(
@@ -286,7 +378,9 @@ export function joinRoom(
   const player = newPlayer(rawName as string);
   player.name = uniqueName(room, player.name);
   player.spectating = spectating;
+  takeSeat(room, player);
   room.players.push(player);
+  sortBySeat(room);
   room.lastActivity = Date.now();
   return { room, player };
 }
@@ -300,6 +394,9 @@ export function leaveRoom(room: Room, playerId: string): LeaveResult {
   if (idx < 0) return { ok: false, error: '你不在房间里' };
   const left = room.players[idx];
   if (room.pendingSwap?.playerId === playerId) room.pendingSwap = null;
+  if (room.pendingSeat && (room.pendingSeat.fromId === playerId || room.pendingSeat.toId === playerId)) {
+    room.pendingSeat = null;
+  }
   const before = activePlayers(room);
   const successor =
     before[(before.findIndex((p) => p.id === playerId) + 1) % before.length]?.id ?? before[0]?.id;
@@ -385,8 +482,9 @@ export function startGame(room: Room, playerId: string): StartResult {
   if (room.phase !== 'lobby') return { ok: false, error: '已经开过牌了' };
   if (playerId !== room.hostId) return { ok: false, error: '由建房的人发首局' };
   if (room.players.length < 2) return { ok: false, error: '至少 2 人才能发牌' };
-  // 首局由建房者发牌
-  room.dealerId = room.hostId;
+  // 首局由建房者发牌；回到大厅后沿用上局最小者
+  if (room.round === 0) room.dealerId = room.hostId;
+  room.pendingSeat = null;
   deal(room);
   return { ok: true };
 }
@@ -512,12 +610,15 @@ function computeResult(room: Room): ResultPayload {
 
   const res = settle(entries, room.config);
 
-  const rows: ResultRow[] = res.rows.map((row) => {
+  // 结算行按牌力从小到大给（详情列表就按这个顺序读），座位图另按座位号摆
+  const ordered = [...res.rows].sort((a, b) => compareHands(a.hand, b.hand));
+  const rows: ResultRow[] = ordered.map((row) => {
     const hand = row.hand;
     const player = room.players.find((p) => p.id === row.playerId);
     return {
       playerId: row.playerId,
       name: row.name,
+      seat: player?.seat ?? 0,
       hole: hand.hole,
       community: hand.community,
       fantasy: hand.fantasy,
@@ -544,8 +645,8 @@ function computeResult(room: Room): ResultPayload {
     communityCard: room.communityCard as Card,
     trips: res.trips,
     straightFlushes: res.straightFlushes,
-    // 每局都由房主发牌，不再跟上一轮谁喝酒挂钩
-    nextDealerId: room.hostId,
+    // 首局房主发；结算后由本局最小的玩家发，下一局从其下家开始
+    nextDealerId: res.mins[0]?.playerId ?? room.hostId,
     dealerId: room.dealerId ?? room.hostId,
     order: activePlayers(room).map((p) => p.id),
     rows,
@@ -557,12 +658,31 @@ export function getResult(room: Room): ResultPayload {
   return computeResult(room);
 }
 
+/** 结算页直接发下一局：发牌者顺延为上局最小者 */
 export function nextRound(room: Room, playerId: string): StartResult {
   if (room.phase !== 'result') return { ok: false, error: '还没开牌' };
   if (playerId !== room.hostId) return { ok: false, error: '由房主发下一局' };
-  room.dealerId = room.hostId;
+  room.dealerId = computeResult(room).nextDealerId;
   room.lastActivity = Date.now();
   deal(room);
+  return { ok: true };
+}
+
+/** 结算后回到大厅：可换座、调设置，再由房主发下一局 */
+export function backToLobby(room: Room, playerId: string): StartResult {
+  if (room.phase !== 'result') return { ok: false, error: '还没开牌' };
+  if (playerId !== room.hostId) return { ok: false, error: '由房主回到大厅' };
+  // 下一局由本局最小的玩家发牌，deal 从其下家开始
+  room.dealerId = computeResult(room).nextDealerId;
+  room.phase = 'lobby';
+  room.pendingSeat = null;
+  // 中途进来观战的人，回大厅后即入座
+  room.players.forEach((p) => {
+    p.spectating = false;
+    if (!p.seat) takeSeat(room, p);
+  });
+  sortBySeat(room);
+  room.lastActivity = Date.now();
   return { ok: true };
 }
 
@@ -595,6 +715,7 @@ export function buildState(room: Room, viewerId: string, reason: StateReason): S
       drinks: p.drinks,
       isBot: p.isBot,
       spectating: p.spectating,
+      seat: p.seat,
     })),
     swapLog: room.swapLog.filter(
       (e) => e.type === 'swapCommunity' || e.playerId === viewerId
@@ -602,6 +723,7 @@ export function buildState(room: Room, viewerId: string, reason: StateReason): S
     offeredCard: room.pendingSwap?.playerId === viewerId ? room.pendingSwap.card : null,
     myBest: mine ? { label: handTypeLabel(mine), fantasy: mine.fantasy } : null,
     turnDeadline: room.turnDeadline,
+    seatRequest: room.phase === 'lobby' ? room.pendingSeat : null,
   };
 }
 

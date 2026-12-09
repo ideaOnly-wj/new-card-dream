@@ -4,8 +4,39 @@ import { Card, GameConfig, Phase, PlayerRow, ResultPayload, StatePayload, SwapEn
 
 export type Screen = 'entry' | 'lobby' | 'table' | 'result';
 export type ActionType = 'swapHand' | 'swapHandAccept' | 'swapCommunity' | 'pass';
+export type Theme =
+  | 'emerald' | 'wine' | 'night' | 'violet' | 'amber' | 'teal'
+  | 'aurora' | 'neon' | 'molten';
+
+export const THEMES: Theme[] = [
+  'emerald', 'wine', 'night', 'violet', 'amber', 'teal',
+  'aurora', 'neon', 'molten',
+];
+export const THEME_LABEL: Record<Theme, string> = {
+  emerald: '翡翠绿',
+  wine: '酒红',
+  night: '午夜蓝',
+  violet: '紫罗兰',
+  amber: '琥珀',
+  teal: '墨玉青',
+  aurora: '极光',
+  neon: '霓虹',
+  molten: '熔金',
+};
+const THEME_BG: Record<Theme, string> = {
+  emerald: '#07130f',
+  wine: '#1a0709',
+  night: '#060b1a',
+  violet: '#10091c',
+  amber: '#1a1206',
+  teal: '#05161a',
+  aurora: '#05101c',
+  neon: '#14061c',
+  molten: '#1a0a05',
+};
 
 const SESSION_KEY = 'card-dream-session';
+const THEME_KEY = 'card-dream-theme';
 
 interface Session {
   roomId: string;
@@ -77,6 +108,7 @@ export const S = reactive({
 
   canStart: false,
   swapLog: [] as SwapEntry[],
+  seatRequest: null as { fromId: string; toId: string } | null,
   qrDataUrl: '',
   joinUrl: '',
 
@@ -112,6 +144,16 @@ export const S = reactive({
       return true;
     }
   })(),
+
+  theme: (() => {
+    try {
+      const t = localStorage.getItem(THEME_KEY);
+      return THEMES.includes(t as Theme) ? (t as Theme) : 'emerald';
+    } catch {
+      return 'emerald' as Theme;
+    }
+  })(),
+  themeOpen: false,
   turnDeadline: 0,
   toast: '',
 });
@@ -135,6 +177,21 @@ export function setFast(on: boolean): void {
     /* ignore */
   }
 }
+
+/** 切换主题：写入 <html data-theme> 驱动 CSS 变量，跨刷新保持 */
+export function setTheme(theme: Theme): void {
+  S.theme = theme;
+  document.documentElement.dataset.theme = theme;
+  // 浏览器地址栏配色跟随主题
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_BG[theme]);
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    /* ignore */
+  }
+}
+
+setTheme(S.theme);
 
 let toastTimer: number | undefined;
 
@@ -171,6 +228,7 @@ function applyState(p: StatePayload): void {
   S.canStart = p.canStart;
   S.players = p.players;
   S.swapLog = p.swapLog;
+  S.seatRequest = p.seatRequest;
   S.offeredCard = p.offeredCard;
   S.myBest = p.myBest;
   S.lastReason = p.reason;
@@ -312,6 +370,21 @@ export function kickPlayer(targetId: string): void {
   socket.emit('room:kick', { targetId });
 }
 
+/** 申请和某个玩家换座；房主发起即生效，其他玩家发起等房主批准 */
+export function requestSeatSwap(targetId: string): void {
+  socket.emit('room:seatRequest', { targetId });
+}
+
+/** 房主批准(true)或拒绝(false)换座申请 */
+export function resolveSeatSwap(approve: boolean): void {
+  socket.emit('room:seatResolve', { approve });
+}
+
+/** 房主直接摆座位：把 aId 和 bId 两个人互换 */
+export function hostSwapSeats(aId: string, bId: string): void {
+  socket.emit('room:seatSwap', { aId, bId });
+}
+
 export function joinRoom(name: string, roomId: string): void {
   S.name = name;
   try {
@@ -339,8 +412,14 @@ export function cheer(): void {
   socket.emit('room:cheer');
 }
 
+/** 结算页直接发下一局（发牌者顺延为上局最小者） */
 export function nextRound(): void {
   socket.emit('game:next');
+}
+
+/** 结算后回到大厅，再由房主发下一局 */
+export function backToLobby(): void {
+  socket.emit('game:lobby');
 }
 
 export function askLeave(): void {
@@ -363,6 +442,7 @@ function resetLocalRoom(): void {
   S.playerId = '';
   S.players = [];
   S.swapLog = [];
+  S.seatRequest = null;
   S.offeredCard = null;
   S.myBest = null;
   S.nightCups = {};

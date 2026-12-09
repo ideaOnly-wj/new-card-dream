@@ -13,11 +13,15 @@ import {
   findPlayer,
   findRoom,
   getResult,
+  hostSwapSeats,
   joinRoom,
   leaveRoom,
   markConnected,
   nextRound,
+  backToLobby,
   removePlayer,
+  requestSeatSwap,
+  resolveSeatSwap,
   setConfig,
   startGame,
   sweepRooms,
@@ -123,6 +127,9 @@ function broadcastState(room: Room, reason: StateReason): void {
   const botId = room.phase === 'playing' ? room.currentPlayerId : null;
   const bot = botId ? findPlayer(room, botId) : undefined;
   if (!bot?.isBot || botTimers.has(room.id)) return;
+  // 开局/下一局先让客户端把发牌演完，否则牌还没发到手就一排「已过」
+  // shortcut: 用人数估算演出时长，客户端开「快速演出」时会多等一会儿
+  const delay = reason === 'start' || reason === 'next' ? 3000 + 800 * room.players.length : 700;
   botTimers.set(
     room.id,
     setTimeout(() => {
@@ -135,7 +142,7 @@ function broadcastState(room: Room, reason: StateReason): void {
         type === 'swapHand' ? 'swapHandOffer' : type === 'swapHandAccept' ? 'swapHand' : 'pass';
       broadcastState(room, reason);
       if (res.ended) broadcastResult(room);
-    }, 700)
+    }, delay)
   );
 }
 
@@ -275,6 +282,31 @@ io.on('connection', (socket) => {
     broadcastState(room, 'joined');
   });
 
+  socket.on('room:seatRequest', ({ targetId } = {}) => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = requestSeatSwap(room, data.playerId, targetId);
+    if (!res.ok) return fail(socket.id, res.error);
+    broadcastState(room, 'seat');
+  });
+
+  socket.on('room:seatResolve', ({ approve } = {}) => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = resolveSeatSwap(room, data.playerId, approve === true);
+    if (!res.ok) return fail(socket.id, res.error);
+    broadcastState(room, 'seat');
+  });
+
+  // 房主直接摆座位：选中两个人互换，不需要房主自己参与
+  socket.on('room:seatSwap', ({ aId, bId } = {}) => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = hostSwapSeats(room, data.playerId, aId, bId);
+    if (!res.ok) return fail(socket.id, res.error);
+    broadcastState(room, 'seat');
+  });
+
   socket.on('room:config', (config) => {
     const room = data.roomId ? findRoom(data.roomId) : undefined;
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
@@ -304,10 +336,19 @@ io.on('connection', (socket) => {
     broadcastState(room, type === 'swapHand' ? 'swapHandOffer' : (type as StateReason));
   });
 
+  // 结算页直接发下一局
   socket.on('game:next', () => {
     const room = data.roomId ? findRoom(data.roomId) : undefined;
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = nextRound(room, data.playerId);
+    if (!res.ok) return fail(socket.id, res.error);
+    broadcastState(room, 'next');
+  });
+
+  socket.on('game:lobby', () => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = backToLobby(room, data.playerId);
     if (!res.ok) return fail(socket.id, res.error);
     broadcastState(room, 'next');
   });

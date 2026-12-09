@@ -12,11 +12,14 @@ const on = ref(false);
 const p = ref(0);
 const done = ref(false);
 const dragging = ref(false);
+const scratchEl = ref<HTMLElement | null>(null);
 let last = { x: 0, y: 0 };
 let auto = false;
 let closed = false;
 let raf = 0;
 let lastRub = 0;
+let rubTravel = 0;
+let cardHeight = 0;
 
 onMounted(() => {
   requestAnimationFrame(() => (on.value = true));
@@ -57,7 +60,7 @@ function autoReveal(): void {
   const t0 = performance.now();
   const step = (now: number): void => {
     const k = Math.min(1, (now - t0) / dur);
-    const e = 1 - Math.pow(1 - k, 3);
+    const e = k * k * (3 - 2 * k); // 接手处平滑起步、末尾缓停，避免瞬间跳一大截
     p.value = from + (1 - from) * e;
     if (k < 1) {
       raf = requestAnimationFrame(step);
@@ -74,6 +77,8 @@ function down(e: PointerEvent): void {
   Sound.init();
   dragging.value = true;
   last = { x: e.clientX, y: e.clientY };
+  rubTravel = 0;
+  cardHeight = scratchEl.value?.getBoundingClientRect().height || 380;
   try {
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   } catch {
@@ -86,10 +91,13 @@ function move(e: PointerEvent): void {
   const dy = e.clientY - last.y;
   last = { x: e.clientX, y: e.clientY };
   const travel = Math.max(0, dy); // 只认向下搓
-  if (travel < 1.5) return;
-  p.value = Math.min(REVEAL_AT, p.value + travel / 380);
-  if (travel > 7 && performance.now() - lastRub > 95) {
+  if (travel <= 0) return;
+  p.value = Math.min(REVEAL_AT, p.value + travel / cardHeight);
+  rubTravel += travel;
+  // 按累计行程反馈，慢搓也有摩擦音和震动，不再依赖单次大位移
+  if (rubTravel >= 16 && performance.now() - lastRub > 90) {
     lastRub = performance.now();
+    rubTravel = 0;
     Sound.rub();
     haptic(2);
   }
@@ -125,6 +133,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
     </header>
     <div class="ritual__stage">
       <div
+        ref="scratchEl"
         class="scratch"
         :class="{ 'is-open': done, 'is-rubbing': dragging }"
         :style="{ '--p': p }"

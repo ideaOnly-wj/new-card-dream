@@ -9,10 +9,14 @@ import {
   findPlayer,
   findRoom,
   getResult,
+  hostSwapSeats,
   joinRoom,
   leaveRoom,
+  backToLobby,
   nextRound,
   removePlayer,
+  requestSeatSwap,
+  resolveSeatSwap,
   setConfig,
   startGame,
 } from '../server/rooms';
@@ -115,7 +119,8 @@ describe('中途加入观战', () => {
     expect(room.phase).toBe('result');
     expect(buildState(room, late.id, 'pass').spectating).toBe(true);
 
-    expect(nextRound(room, host.id).ok).toBe(true);
+    expect(backToLobby(room, host.id).ok).toBe(true);
+    expect(startGame(room, host.id).ok).toBe(true);
     const next = buildState(room, late.id, 'next');
     expect(next.spectating).toBe(false);
     expect(next.myHand).not.toBeNull();
@@ -134,25 +139,182 @@ describe('中途加入观战', () => {
     if ('error' in r) throw new Error(r.error);
     expect(r.player.spectating).toBe(true);
     expect(getResult(room).rows).toHaveLength(2);
-    expect(nextRound(room, host.id).ok).toBe(true);
+    expect(backToLobby(room, host.id).ok).toBe(true);
+    expect(startGame(room, host.id).ok).toBe(true);
     expect(buildState(room, r.player.id, 'next').spectating).toBe(false);
   });
 });
 
 describe('下一局发牌人', () => {
-  it('固定由房主发牌，上一轮喝酒的人不能发', () => {
+  it('首局房主发牌从其下家开始；结算后由本局最小的玩家发牌，从其下家开始', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    const c = add(room.id, 'C');
+    startGame(room, host.id);
+    expect(room.dealerId).toBe(host.id);
+    expect(room.currentPlayerId).toBe(b.id); // 顺时针第一个拿到牌的是房主下家
+
+    // 固定牌面：B 最小对、C 中等对、A 豹子
+    room.communityCard = { r: 5, s: 'h' };
+    b.holeCard = { r: 2, s: 'd' };
+    c.holeCard = { r: 9, s: 'd' };
+    host.holeCard = { r: 5, s: 's' };
+
+    applyAction(room, b.id, 'pass');
+    applyAction(room, c.id, 'pass');
+    applyAction(room, host.id, 'pass');
+
+    expect(room.phase).toBe('result');
+    expect(getResult(room).nextDealerId).toBe(b.id); // 本局最小的玩家
+    expect(backToLobby(room, b.id).ok).toBe(false); // 按钮仍由房主点
+    expect(backToLobby(room, host.id).ok).toBe(true);
+    expect(room.phase).toBe('lobby'); // 结算后先回大厅，可换座/改设置
+    expect(room.dealerId).toBe(b.id);
+    expect(startGame(room, host.id).ok).toBe(true);
+    expect(room.dealerId).toBe(b.id); // 发牌者顺延，不退回房主
+    expect(room.currentPlayerId).toBe(c.id); // 从最小者的顺时针下家开始发牌
+    expect(room.phase).toBe('playing');
+  });
+
+  it('结算页也可由房主直接发下一局', () => {
     const { room, player: host } = createRoom('A');
     const b = add(room.id, 'B');
     startGame(room, host.id);
     applyAction(room, b.id, 'pass');
     applyAction(room, host.id, 'pass');
-
     expect(room.phase).toBe('result');
-    expect(getResult(room).nextDealerId).toBe(host.id);
-    expect(nextRound(room, b.id).ok).toBe(false);
+
+    const nextDealer = getResult(room).nextDealerId;
+    expect(nextRound(room, b.id).ok).toBe(false); // 仍由房主点
     expect(nextRound(room, host.id).ok).toBe(true);
-    expect(room.dealerId).toBe(host.id);
     expect(room.phase).toBe('playing');
+    expect(room.round).toBe(2);
+    expect(room.dealerId).toBe(nextDealer);
+    expect(room.currentPlayerId).toBe(room.players[(room.players.findIndex((p) => p.id === nextDealer) + 1) % room.players.length].id);
+  });
+});
+
+describe('座位号', () => {
+  it('房主是 1 号；有人走了别人的号不变，空出的号给下一个进来的人', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    const c = add(room.id, 'C');
+    expect(room.players.map((p) => p.seat)).toEqual([1, 2, 3]);
+
+    expect(removePlayer(room, host.id, b.id).ok).toBe(true);
+    expect(room.players.map((p) => [p.name, p.seat])).toEqual([
+      ['A', 1],
+      ['C', 3],
+    ]);
+
+    addBot(room, host.id);
+    expect(room.players.map((p) => p.seat)).toEqual([1, 2, 3]);
+  });
+
+  it('换座交换两个人的座位号', () => {
+    const { room, player: host } = createRoom('A');
+    add(room.id, 'B');
+    const c = add(room.id, 'C');
+    expect(hostSwapSeats(room, host.id, host.id, c.id).ok).toBe(true);
+    expect(findPlayer(room, host.id)?.seat).toBe(3);
+    expect(findPlayer(room, c.id)?.seat).toBe(1);
+  });
+
+  it('结算行按牌力从小到大排，与座位无关', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    const c = add(room.id, 'C');
+    room.communityCard = { r: 9, s: 'd' };
+    host.holeCard = { r: 14, s: 's' }; // 对子 A
+    b.holeCard = { r: 9, s: 'c' }; // 豹子 9
+    c.holeCard = { r: 10, s: 's' }; // 顺子
+
+    const rows = getResult(room).rows;
+    expect(rows.map((r) => r.name)).toEqual(['A', 'C', 'B']);
+    expect(rows.map((r) => r.seat)).toEqual([1, 3, 2]);
+  });
+});
+
+describe('申请换座', () => {
+  it('房主换座直接生效，调换两人座次且影响首发顺序', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    const c = add(room.id, 'C');
+    // 初始座次 A、B、C；房主和自己换的是 C → 交换后 [C、B、host]
+    expect(requestSeatSwap(room, host.id, c.id)).toEqual({ ok: true, pending: false });
+    expect(room.players.map((p) => p.id)).toEqual([c.id, b.id, host.id]);
+    // 换座后房主在末位，其下家是 C，首局从 C 开始
+    startGame(room, host.id);
+    expect(room.currentPlayerId).toBe(c.id);
+    expect(buildState(room, host.id, 'start').seatRequest).toBeNull();
+  });
+
+  it('普通玩家申请需房主批准，拒绝则座次不变', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    const c = add(room.id, 'C');
+    const before = room.players.map((p) => p.id);
+
+    expect(requestSeatSwap(room, b.id, c.id)).toEqual({ ok: true, pending: true });
+    expect(room.players.map((p) => p.id)).toEqual(before); // 未批准不生效
+    expect(buildState(room, host.id, 'seat').seatRequest).toEqual({ fromId: b.id, toId: c.id });
+
+    // 非房主不能处理
+    expect(resolveSeatSwap(room, b.id, true).ok).toBe(false);
+    expect(resolveSeatSwap(room, host.id, false).ok).toBe(true);
+    expect(room.players.map((p) => p.id)).toEqual(before);
+    expect(buildState(room, host.id, 'seat').seatRequest).toBeNull();
+  });
+
+  it('房主批准后交换两人座次', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    const c = add(room.id, 'C');
+    requestSeatSwap(room, b.id, c.id);
+    expect(resolveSeatSwap(room, host.id, true).ok).toBe(true);
+    expect(room.players.map((p) => p.id)).toEqual([host.id, c.id, b.id]);
+  });
+
+  it('房主可以直接调换另外两人，别人不行', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    const c = add(room.id, 'C');
+
+    expect(hostSwapSeats(room, b.id, b.id, c.id).ok).toBe(false);
+    expect(room.players.map((p) => p.id)).toEqual([host.id, b.id, c.id]);
+
+    expect(hostSwapSeats(room, host.id, b.id, c.id)).toEqual({ ok: true, pending: false });
+    expect(room.players.map((p) => p.id)).toEqual([host.id, c.id, b.id]);
+  });
+
+  it('开局后不能换座；申请人离开会清空申请', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    const c = add(room.id, 'C');
+
+    requestSeatSwap(room, b.id, c.id);
+    leaveRoom(room, b.id);
+    expect(buildState(room, host.id, 'seat').seatRequest).toBeNull();
+
+    startGame(room, host.id);
+    expect(requestSeatSwap(room, host.id, c.id).ok).toBe(false);
+  });
+
+  it('结算回大厅后可换座，下一局发牌者顺延为上局最小者', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    startGame(room, host.id);
+    applyAction(room, b.id, 'pass');
+    applyAction(room, host.id, 'pass');
+    expect(room.phase).toBe('result');
+
+    const nextDealer = getResult(room).nextDealerId;
+    expect(backToLobby(room, host.id).ok).toBe(true);
+    expect(room.phase).toBe('lobby');
+    expect(room.dealerId).toBe(nextDealer);
+    expect(requestSeatSwap(room, host.id, b.id).ok).toBe(true); // 大厅里仍可换座
+    expect(startGame(room, host.id).ok).toBe(true);
+    expect(room.dealerId).toBe(nextDealer); // 不退回房主
   });
 });
 
@@ -277,6 +439,29 @@ describe('机器人增删与移出玩家', () => {
     expect(new Set(room.players.map((p) => p.name)).size).toBe(3);
   });
 
+  it('移出中间的机器人后再加，名字和座位都顺位补回来', () => {
+    const { room, player: host } = createRoom('A');
+    addBot(room, host.id);
+    addBot(room, host.id);
+    addBot(room, host.id);
+    const middle = room.players.find((p) => p.name === 'Bot2')!;
+
+    expect(removePlayer(room, host.id, middle.id).ok).toBe(true);
+    expect(room.players.map((p) => [p.name, p.seat])).toEqual([
+      ['A', 1],
+      ['Bot1', 2],
+      ['Bot3', 4],
+    ]);
+
+    expect(addBot(room, host.id).ok).toBe(true);
+    expect(room.players.map((p) => [p.name, p.seat])).toEqual([
+      ['A', 1],
+      ['Bot1', 2],
+      ['Bot2', 3],
+      ['Bot3', 4],
+    ]);
+  });
+
   it('没有机器人时减一个会报错', () => {
     const { room, player: host } = createRoom('A');
     const res = removePlayer(room, host.id);
@@ -396,7 +581,8 @@ describe('机器人决策与局号', () => {
     applyAction(room, b.id, 'pass');
     applyAction(room, host.id, 'pass');
     expect(room.phase).toBe('result');
-    expect(nextRound(room, host.id).ok).toBe(true);
+    expect(backToLobby(room, host.id).ok).toBe(true);
+    expect(startGame(room, host.id).ok).toBe(true);
     expect(room.round).toBe(2);
   });
 });

@@ -32,6 +32,8 @@ export interface PlayerRow {
   drinks: number;
   isBot: boolean;
   spectating: boolean;
+  /** 座位号 1-8，入座时定下，只有大厅换座才会变 */
+  seat: number;
 }
 
 /** 底牌记录全场可见，手牌记录只发给本人 */
@@ -64,11 +66,14 @@ export interface StatePayload {
   myBest: { label: string; fantasy: Card } | null;
   /** 当前回合自动过牌的时间戳，0 表示没有倒计时（机器人/非对局中） */
   turnDeadline: number | null;
+  /** 待房主批准的换座申请（大厅可见） */
+  seatRequest: { fromId: string; toId: string } | null;
 }
 
 export interface ResultRow {
   playerId: string;
   name: string;
+  seat: number;
   hole: Card;
   community: Card;
   fantasy: Card;

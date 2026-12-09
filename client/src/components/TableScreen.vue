@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { animalOf, cardName, cups } from '../cards';
 import { REDUCE, Sound, haptic } from '../sound';
+import { useSeatFelt } from '../useSeatFelt';
 import { S, act, askLeave, cheer, isMyTurn, playerById, setFast, setSound, toast } from '../store';
 import { Card } from '../types';
 import CardViewer from './CardViewer.vue';
@@ -46,7 +47,8 @@ const commDealIn = ref(false);
 const busy = ref<null | 'deal' | 'swapHand' | 'swapCommunity'>(null);
 const handGlow = ref(false);
 const glowComm = ref(false);
-const commFlip = ref(false);
+const commPhase = ref<'idle' | 'out' | 'in'>('idle');
+const commDisplayOld = ref(false);
 const commTension = ref(false);
 const showCallout = ref(false);
 const calloutText = ref('');
@@ -89,7 +91,7 @@ const turnText = computed(() => {
   if (dealing.value) return '发牌中…';
   if (busy.value === 'swapHand') return '搓牌中…';
   if (busy.value === 'swapCommunity') return '换底牌…';
-  if (isMyTurn() && !S.pending) return '轮到你说话 · 换牌后仍要点「过」';
+  if (isMyTurn()) return S.pending ? '确认换牌中…' : '轮到你说话 · 换牌后仍要点「过」';
   const p = currentPlayer.value;
   return p ? `轮到 ${p.name} 说话` : '等待开牌';
 });
@@ -101,19 +103,15 @@ const badgeText = computed(() => {
 
 const handHint = computed(() => {
   if (dealing.value) return '发牌中…';
-  return S.handUnseen ? '新牌还没看\n点击细看 · 按住速看' : '点击细看 · 按住速看\n松手立即遮住';
+  return '点击查看 · 长按速览';
 });
 
 const confirmInfo = computed(() => {
   if (!S.pending) return null;
   const mult = S.pending === 'swapHand' ? S.config.swapHandUnits : S.config.swapCommunityUnits;
   const label = S.pending === 'swapHand' ? '换手牌' : '换底牌';
-  const note =
-    S.pending === 'swapHand'
-      ? '抽一张新牌搓开看过后收下，收下即换牌，不重算本圈'
-      : '全场底牌更新，本圈进度归零';
   const okText = S.pending === 'swapHand' ? '抽一张新牌' : `确认${label}`;
-  return { label, mult, note, okText, cupsText: cups(S.config.base * mult) };
+  return { label, mult, okText, cupsText: cups(S.config.base * mult) };
 });
 
 const seatMeta = (p: { drinks: number; passed: boolean; swapHandCount: number; swapCommunityCount: number }) => {
@@ -123,6 +121,11 @@ const seatMeta = (p: { drinks: number; passed: boolean; swapHandCount: number; s
   else if (p.passed) bits.push('已过');
   return bits.join(' · ');
 };
+
+/** 围桌第一视角：自己固定在下方正中，其余按顺时针绕椭圆依次而坐 */
+const seatMeIndex = computed(() => Math.max(0, S.players.findIndex((p) => p.id === S.playerId)));
+const feltEl = ref<HTMLElement | null>(null);
+const { seatStyle } = useSeatFelt(feltEl);
 
 const myDrinks = computed(() => playerById(S.playerId)?.drinks ?? 0);
 const myNight = computed(() => S.nightCups[S.playerId] ?? 0);
@@ -267,18 +270,25 @@ function flyGhost(from: Box, to: Box, duration = 440, spin = -8) {
 
 function ripple(box: Box): void {
   if (REDUCE) return;
-  const el = document.createElement('span');
-  el.className = 'fx-ripple';
-  el.style.left = `${centerOf(box).x}px`;
-  el.style.top = `${centerOf(box).y}px`;
-  fxLayerEl.value?.appendChild(el);
-  el.animate(
-    [
-      { transform: 'translate(-50%, -50%) scale(.26)', opacity: 0.55 },
-      { transform: 'translate(-50%, -50%) scale(1.7)', opacity: 0 },
-    ],
-    { duration: 720, easing: 'cubic-bezier(.2, .7, .3, 1)' }
-  ).finished.then(() => el.remove()).catch(() => {});
+  const { x, y } = centerOf(box);
+  // 双圈错峰：内圈先扩散，外圈更大更淡
+  [
+    { delay: 0, from: 0.26, to: 1.7, alpha: 0.55 },
+    { delay: 120, from: 0.26, to: 2.1, alpha: 0.28 },
+  ].forEach(({ delay, from, to, alpha }) => {
+    const el = document.createElement('span');
+    el.className = 'fx-ripple';
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    fxLayerEl.value?.appendChild(el);
+    el.animate(
+      [
+        { transform: `translate(-50%, -50%) scale(${from})`, opacity: alpha },
+        { transform: `translate(-50%, -50%) scale(${to})`, opacity: 0 },
+      ],
+      { duration: 720, delay, easing: 'cubic-bezier(.2, .7, .3, 1)', fill: 'both' }
+    ).finished.then(() => el.remove()).catch(() => {});
+  });
 }
 
 /* ---------- 发牌 / 换牌动画（由服务端状态驱动） ---------- */
@@ -366,7 +376,7 @@ async function runDeal(): Promise<void> {
     }
 
     // 底牌悬念：灯光收紧、牌堆轻抬，再慢慢翻开
-    dealStage.value = '底牌 · 明牌';
+    dealStage.value = '底牌翻开';
     commTension.value = true;
     Sound.tension();
     deck.animate(
@@ -400,6 +410,7 @@ async function runDeal(): Promise<void> {
     landingIds.value = [];
     sleeveIncoming.value = false;
     commTension.value = false;
+    commDealIn.value = false;
     dealtIds.value = S.players.map((p) => p.id);
     commHidden.value = false;
     fxLayerEl.value?.querySelectorAll('.fx-ghost, .fx-deck, .fx-ripple').forEach((el) => el.remove());
@@ -445,23 +456,37 @@ async function runCommunitySwap(): Promise<void> {
   S.pending = null;
   Sound.drink();
   haptic(24);
-  showCallout.value = true;
-  calloutText.value = '换底牌 · 全场底牌更新';
+
+  // 翻牌前先量好底牌位置；翻牌中 getBoundingClientRect 会被 3D 变换带偏
+  const commBox = boxOf(tableEl.value?.querySelector<HTMLElement>('.community-card') ?? null);
+
+  // 先亮出旧牌，聚光收紧
+  commDisplayOld.value = true;
+  commPhase.value = 'idle';
   commTension.value = true;
   Sound.open();
-  await wait(REDUCE ? 0 : 340);
-  calloutText.value = '新底牌…';
-  await wait(REDUCE ? 0 : 560);
-  commFlip.value = true;
+  await wait(REDUCE ? 0 : 460);
+
+  // 旧牌翻走
+  commPhase.value = 'out';
   Sound.flip();
+  await wait(REDUCE ? 0 : 240);
+
+  // 新牌翻入落定
+  commDisplayOld.value = false;
+  commPhase.value = 'in';
+  commTension.value = false;
   Sound.reveal();
   haptic(12);
+  ripple(commBox);
   calloutText.value = S.community ? `${cardName(S.community)} · 底牌已换` : '底牌已换';
-  commTension.value = false;
+  showCallout.value = true;
   glowComm.value = true;
-  await wait(REDUCE ? 0 : 1000);
+  await wait(REDUCE ? 0 : 480);
+
+  commPhase.value = 'idle';
+  await wait(REDUCE ? 0 : 700);
   showCallout.value = false;
-  commFlip.value = false;
   glowComm.value = false;
   busy.value = null;
 }
@@ -611,6 +636,14 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="soundbtn"
+          aria-label="选择主题"
+          @click="S.themeOpen = true"
+        >
+          色
+        </button>
+        <button
+          type="button"
+          class="soundbtn"
           :class="{ 'is-off': !S.fast }"
           :aria-pressed="S.fast"
           :aria-label="`快速演出（${S.fast ? '开' : '关'}）`"
@@ -622,74 +655,12 @@ onBeforeUnmount(() => {
       </span>
     </header>
 
-    <p v-if="!S.spectating" class="tabletop__hud">
-      你 · 本轮 <b>{{ cups(myDrinks) }}</b> 杯 · 今晚 <b>{{ cups(myNight) }}</b> 杯
-    </p>
-
-    <button type="button" class="cornerbtn" @click="askLeave">离开</button>
-    <button type="button" class="sidebtn" @click="logOpen = true">记录</button>
-
-    <ul class="seats">
-      <li
-        v-for="p in S.players"
-        :key="p.id"
-        class="seat"
-        :class="{
-          'is-turn': p.id === S.currentPlayerId && S.phase === 'playing' && !busy && !dealing,
-          'is-me': p.id === S.playerId,
-          'is-passed': p.passed,
-          'has-drink': p.drinks > 0,
-          'is-offline': !p.connected,
-          'is-dealt': landingIds.includes(p.id),
-        }"
-      >
-        <span class="seat__avatar" aria-hidden="true">{{ animalOf(p.id) }}</span>
-        <span class="seat__meta">
-          <span class="seat__name">{{ p.name }}{{ p.id === S.playerId ? '（你）' : '' }}</span>
-          <span class="seat__drink">{{ seatMeta(p) }}</span>
-        </span>
-        <span v-if="drinkPops[p.id]" class="seat__pop">{{ drinkPops[p.id] }}</span>
-        <PlayingCard
-          size="seat"
-          back
-          class="seat-card"
-          :class="{
-            glow: handGlow && p.id === S.playerId,
-            'is-hidden': !dealtIds.includes(p.id),
-            land: landingIds.includes(p.id),
-          }"
-        />
-        <span v-if="p.id === S.dealerId" class="seat__badge">发牌</span>
-        <span v-else-if="p.spectating" class="seat__badge">观战</span>
-      </li>
-    </ul>
-
-    <div class="table-center">
-      <div class="community" :class="{ 'is-tension': commTension }">
-        <span class="community__label">底牌 · 明牌</span>
-        <div class="community__card">
-          <PlayingCard
-            :card="S.community"
-            size="community"
-            class="community-card"
-            :class="{
-              flip: commFlip,
-              glow: glowComm,
-              'deal-in': commDealIn,
-              'is-hidden': commHidden,
-            }"
-          />
-        </div>
-        <span v-if="showCallout" class="community__callout">{{ calloutText }}</span>
-        <span class="community__hint">所有人共享 · 换底牌喝 {{ S.config.swapCommunityUnits }} 份</span>
-      </div>
-      <div class="progress">
+    <p class="tabletop__hud">
+      <span class="progress">
         <template v-if="dealing">{{ dealStage || '发牌中…' }}</template>
-        <template v-else>
-          本圈已过 <b>{{ S.passStreak }}/{{ playingCount }}</b> · 一圈全过即开牌
-        </template>
-      </div>
-      <div class="progress__dots">
+        <template v-else>本圈已过 <b>{{ S.passStreak }}/{{ playingCount }}</b></template>
+      </span>
+      <span class="progress__dots">
         <i
           v-for="(_, i) in playingCount"
           :key="i"
@@ -698,8 +669,81 @@ onBeforeUnmount(() => {
             pop: !dealing && i === S.passStreak - 1,
           }"
         ></i>
+      </span>
+      <span v-if="!S.spectating" class="tabletop__mine">
+        你 · 本轮 <b>{{ cups(myDrinks) }}</b> 杯 · 今晚 <b>{{ cups(myNight) }}</b> 杯
+      </span>
+    </p>
+
+    <button type="button" class="cornerbtn" @click="askLeave">离开</button>
+    <button type="button" class="sidebtn" @click="logOpen = true">记录</button>
+
+    <div class="table-felt" ref="feltEl">
+    <ul class="seats" :class="{ 'seats--tight': S.players.length >= 7 }">
+      <li
+        v-for="(p, i) in S.players"
+        :key="p.id"
+        class="seat"
+        :style="seatStyle(i, S.players.length, seatMeIndex)"
+        :class="{
+          'is-turn': p.id === S.currentPlayerId && S.phase === 'playing',
+          'is-me': p.id === S.playerId,
+          'is-passed': p.passed,
+          'has-drink': p.drinks > 0,
+          'is-offline': !p.connected,
+          'is-dealt': landingIds.includes(p.id),
+        }"
+      >
+        <span class="seat__main">
+          <span class="seat__order">{{ p.seat }}</span>
+          <span class="seat__avatar" aria-hidden="true">{{ animalOf(p.id) }}</span>
+          <PlayingCard
+            size="seat"
+            back
+            class="seat-card"
+            :class="{
+              glow: handGlow && p.id === S.playerId,
+              'is-hidden': !dealtIds.includes(p.id),
+              land: landingIds.includes(p.id),
+            }"
+          />
+        </span>
+        <span class="seat__meta">
+          <span class="seat__name">{{ p.name }}{{ p.id === S.playerId ? '（你）' : '' }}</span>
+          <span class="seat__drink">{{ seatMeta(p) }}</span>
+        </span>
+        <span v-if="drinkPops[p.id]" class="seat__pop">{{ drinkPops[p.id] }}</span>
+        <span
+          v-if="p.id === S.currentPlayerId && S.phase === 'playing'"
+          class="seat__badge seat__badge--turn"
+          :class="{ 'seat__badge--me': p.id === S.playerId }"
+        >{{ p.id === S.playerId ? '轮到你' : '说话中' }}</span>
+        <span v-else-if="p.id === S.dealerId" class="seat__badge">发牌</span>
+        <span v-else-if="p.spectating" class="seat__badge">观战</span>
+      </li>
+    </ul>
+
+    <div class="table-center">
+      <div class="community" :class="{ 'is-tension': commTension }">
+        <span class="community__label">底牌</span>
+        <div class="community__card">
+          <span class="community__focus" aria-hidden="true"></span>
+          <PlayingCard
+            :card="commDisplayOld ? S.lastCommunity : S.community"
+            size="community"
+            class="community-card"
+            :class="{
+              'flip-away': commPhase === 'out',
+              'deal-in': commDealIn || commPhase === 'in',
+              glow: glowComm,
+              'is-hidden': commHidden,
+            }"
+          />
+        </div>
+        <span v-if="showCallout" class="community__callout">{{ calloutText }}</span>
       </div>
       <span class="tablemark" aria-hidden="true">梦幻炸金花</span>
+    </div>
     </div>
 
     <footer class="actionbar">
@@ -711,25 +755,26 @@ onBeforeUnmount(() => {
 
       <div v-if="confirmInfo" class="confirm">
         <div class="confirm__text">
-          {{ confirmInfo.label }} · 喝
-          <b>{{ confirmInfo.mult }} 份（{{ confirmInfo.cupsText }} 杯）</b><br />
-          <span style="color: var(--muted)">{{ confirmInfo.note }}</span>
+          <b>{{ confirmInfo.label }} · 喝 {{ confirmInfo.mult }} 份（{{ confirmInfo.cupsText }} 杯）</b>
         </div>
-        <button type="button" @click="confirmCancel">算了</button>
+        <button type="button" @click="confirmCancel">再想想</button>
         <button type="button" class="ok" @click="confirmOk">{{ confirmInfo.okText }}</button>
       </div>
 
-      <div v-if="!S.spectating" class="handzone">
+      <div
+        v-if="!S.spectating"
+        class="handzone"
+        @pointerdown="sleeveDown"
+        @pointerup="sleeveUp"
+        @pointercancel="sleeveCancel"
+        @contextmenu.prevent
+      >
         <button
           type="button"
           class="sleeve"
           :class="{ 'is-hint': canAct, 'is-incoming': sleeveIncoming }"
           :disabled="!canView"
           aria-label="点击查看手牌，按住快速查看"
-          @pointerdown="sleeveDown"
-          @pointerup="sleeveUp"
-          @pointercancel="sleeveCancel"
-          @contextmenu.prevent
         >
           <span class="sleeve__slot">
             <PlayingCard
@@ -754,9 +799,6 @@ onBeforeUnmount(() => {
           <span>{{ handHint }}</span>
           <span class="handzone__privacy"><i></i>仅自己可见</span>
         </div>
-        <button type="button" class="handzone__view" :disabled="!canView" @click="openViewer">
-          查看<small>细看</small>
-        </button>
       </div>
 
       <div v-if="!S.spectating" class="buttons">
