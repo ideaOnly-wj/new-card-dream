@@ -16,6 +16,7 @@ export type StateReason =
   | 'swapHand'
   | 'swapCommunity'
   | 'leave'
+  | 'timeout'
   | 'next';
 
 export interface ServerPlayer {
@@ -46,6 +47,8 @@ export interface Room {
   swapLog: SwapEntry[];
   /** 已抽出、等待本人收下或放弃的候选手牌 */
   pendingSwap: { playerId: string; card: Card } | null;
+  /** 当前回合自动过牌的截止时间，由 server/index.ts 维护 */
+  turnDeadline: number | null;
   createdAt: number;
   lastActivity: number;
 }
@@ -88,6 +91,7 @@ export interface StatePayload {
   swapLog: SwapEntry[];
   /** 仅发给抽牌本人：待收下的候选牌 */
   offeredCard: Card | null;
+  turnDeadline: number | null;
 }
 
 export interface ResultRow {
@@ -133,6 +137,15 @@ function sanitizeName(raw: unknown): string {
     .trim()
     .slice(0, 8);
   return name || '玩家';
+}
+
+/** 同桌重名追加 ·2 ·3，避免一桌多个「阿伟」分不清 */
+function uniqueName(room: Room, base: string): string {
+  if (!room.players.some((p) => p.name === base)) return base;
+  for (let i = 2; ; i += 1) {
+    const candidate = `${base.slice(0, 6)}·${i}`;
+    if (!room.players.some((p) => p.name === candidate)) return candidate;
+  }
 }
 
 function sanitizeConfig(raw: unknown): GameConfig {
@@ -201,6 +214,7 @@ export function createRoom(
     passStreak: 0,
     swapLog: [],
     pendingSwap: null,
+    turnDeadline: null,
     createdAt: Date.now(),
     lastActivity: Date.now(),
   };
@@ -247,6 +261,7 @@ export function joinRoom(
   const spectating = room.phase !== 'lobby';
   if (!spectating && room.players.length >= MAX_PLAYERS) return { error: '房间满了' };
   const player = newPlayer(rawName as string);
+  player.name = uniqueName(room, player.name);
   player.spectating = spectating;
   room.players.push(player);
   room.lastActivity = Date.now();
@@ -531,6 +546,7 @@ export function buildState(room: Room, viewerId: string, reason: StateReason): S
       (e) => e.type === 'swapCommunity' || e.playerId === viewerId
     ),
     offeredCard: room.pendingSwap?.playerId === viewerId ? room.pendingSwap.card : null,
+    turnDeadline: room.turnDeadline,
   };
 }
 

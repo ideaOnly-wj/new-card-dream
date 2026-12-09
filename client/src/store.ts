@@ -84,10 +84,28 @@ export const S = reactive({
   offeredCard: null as Card | null,
   handUnseen: false,
   confirmLeave: false,
+  rulesOpen: false,
 
-  soundOn: true,
+  soundOn: (() => {
+    try {
+      return localStorage.getItem('card-dream-sound') !== '0';
+    } catch {
+      return true;
+    }
+  })(),
+  turnDeadline: 0,
   toast: '',
 });
+
+/** 静音状态跨刷新保持 */
+export function setSound(on: boolean): void {
+  S.soundOn = on;
+  try {
+    localStorage.setItem('card-dream-sound', on ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+}
 
 let toastTimer: number | undefined;
 
@@ -128,7 +146,11 @@ function applyState(p: StatePayload): void {
   S.lastReason = p.reason;
   S.lastCommunity = prevCommunity;
   S.lastAction = { seq: S.lastAction.seq + 1, type: p.reason, at: Date.now() };
-  if (p.reason === 'start' || p.reason === 'next') S.handUnseen = false;
+  S.turnDeadline = p.turnDeadline ?? 0;
+  if ((p.reason === 'start' || p.reason === 'next') && S.myHand && !p.spectating) {
+    S.handUnseen = true;
+  }
+  if (p.reason === 'timeout') toast('超时未操作，已自动处理');
 
   if (p.phase === 'lobby') {
     S.screen = 'lobby';
@@ -289,6 +311,7 @@ export function leaveRoom(): void {
 function resetLocalRoom(): void {
   clearSession();
   S.confirmLeave = false;
+  S.rulesOpen = false;
   S.roomId = '';
   S.playerId = '';
   S.players = [];

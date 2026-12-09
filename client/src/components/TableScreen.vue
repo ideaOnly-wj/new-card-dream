@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { cardName, cups } from '../cards';
 import { REDUCE, Sound, haptic } from '../sound';
-import { S, act, askLeave, isMyTurn, playerById, toast } from '../store';
+import { S, act, askLeave, isMyTurn, playerById, setSound, toast } from '../store';
 import { Card } from '../types';
 import CardViewer from './CardViewer.vue';
 import PlayingCard from './PlayingCard.vue';
@@ -38,12 +38,17 @@ let resolveScratch: (() => void) | null = null;
 
 const peekOn = ref(false);
 let holdTimer: number | undefined;
+let clock: number | undefined;
 let pressed = false;
 let pressStart = 0;
 let peekActive = false;
 
 const currentPlayer = computed(() => playerById(S.currentPlayerId));
 const playingCount = computed(() => S.players.filter((p) => !p.spectating).length);
+const now = ref(Date.now());
+const turnLeft = computed(() =>
+  S.turnDeadline ? Math.max(0, Math.ceil((S.turnDeadline - now.value) / 1000)) : 0
+);
 const canAct = computed(
   () => isMyTurn() && !busy.value && !dealing.value && !S.pending && !S.offeredCard
 );
@@ -103,6 +108,8 @@ function requestAct(type: 'pass' | 'swapHand' | 'swapCommunity'): void {
   if (!canAct.value) return;
   Sound.init();
   if (type === 'pass') {
+    Sound.pass();
+    haptic(8);
     act('pass');
     return;
   }
@@ -123,13 +130,32 @@ function confirmCancel(): void {
 }
 
 function toggleSound(): void {
-  S.soundOn = !S.soundOn;
+  setSound(!S.soundOn);
   Sound.enabled = S.soundOn;
   if (S.soundOn) {
     Sound.init();
     Sound.tick(2);
   }
 }
+
+/** 轮到自己时给一次声音 + 短震动，手机放桌上也知道该动了；没有震动马达就闪一下边框 */
+const nudge = ref(false);
+let nudgeTimer: number | undefined;
+
+function alertTurn(): void {
+  Sound.turn();
+  if (haptic([8, 40, 8])) return;
+  clearTimeout(nudgeTimer);
+  nudge.value = true;
+  nudgeTimer = window.setTimeout(() => (nudge.value = false), 1600);
+}
+
+watch(
+  () => isMyTurn() && !dealing.value,
+  (mine, was) => {
+    if (mine && !was) alertTurn();
+  }
+);
 
 /* ---------- 发牌演出工具（Web Animations，对齐原型） ---------- */
 type Box = { x: number; y: number; w: number; h: number };
@@ -447,6 +473,7 @@ function sleeveUp(): void {
   if (peekActive) {
     peekActive = false;
     peekOn.value = false;
+    S.handUnseen = false;
     return;
   }
   if (performance.now() - pressStart < 900) openViewer();
@@ -479,6 +506,7 @@ onMounted(() => {
   Sound.enabled = S.soundOn;
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('blur', onBlur);
+  clock = window.setInterval(() => (now.value = Date.now()), 500);
   // 组件挂载时若已经是发牌状态（首局 / 下一局），此时模板 ref 才可用，再播发牌演出
   const t = S.lastAction.type;
   if (t === 'start' || t === 'next') runDeal();
@@ -490,11 +518,13 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility);
   window.removeEventListener('blur', onBlur);
   clearTimeout(holdTimer);
+  clearTimeout(nudgeTimer);
+  clearInterval(clock);
 });
 </script>
 
 <template>
-  <section ref="tableEl" class="screen screen--table">
+  <section ref="tableEl" class="screen screen--table" :class="{ 'is-nudge': nudge }">
     <header class="tabletop">
       <span>房间 <b>{{ S.roomId }}</b></span>
       <span class="tabletop__right">
@@ -503,11 +533,12 @@ onBeforeUnmount(() => {
           class="soundbtn"
           :class="{ 'is-off': !S.soundOn }"
           :aria-pressed="S.soundOn"
-          :aria-label="S.soundOn ? '关闭音效' : '开启音效'"
+          aria-label="音效"
           @click="toggleSound"
         >
           ♪
         </button>
+        <button type="button" class="soundbtn" aria-label="怎么玩" @click="S.rulesOpen = true">?</button>
         <span><b>基数 {{ cups(S.config.base) }} 杯</b> · {{ playingCount }} 人</span>
       </span>
     </header>
@@ -587,7 +618,9 @@ onBeforeUnmount(() => {
     </div>
 
     <footer class="actionbar">
-      <p class="turn" :class="{ 'is-me': isMyTurn() && !dealing && !busy }">{{ turnText }}</p>
+      <p class="turn" :class="{ 'is-me': isMyTurn() && !dealing && !busy }">
+        {{ turnText }}<span v-if="turnLeft > 0 && !dealing" class="turn__timer"> · {{ turnLeft }}s 后自动过</span>
+      </p>
       <p v-if="S.spectating" class="spectating">本局你只观战，下一局发牌时正常入座</p>
 
       <div v-if="confirmInfo" class="confirm">

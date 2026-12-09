@@ -66,6 +66,12 @@ async function qrDataUrl(url: string): Promise<string> {
 }
 
 const botTimers = new Map<string, NodeJS.Timeout>();
+const turnTimers = new Map<string, NodeJS.Timeout>();
+
+/** 真人回合上限：在线 30s、掉线 10s、有待收下的牌 60s（来不及看牌就自动收会误罚酒） */
+const TURN_MS = 30_000;
+const OFFLINE_TURN_MS = 10_000;
+const PENDING_TURN_MS = 60_000;
 
 function clearBotTimer(roomId: string): void {
   const timer = botTimers.get(roomId);
@@ -73,7 +79,40 @@ function clearBotTimer(roomId: string): void {
   botTimers.delete(roomId);
 }
 
+function clearTurnTimer(roomId: string): void {
+  const timer = turnTimers.get(roomId);
+  if (timer) clearTimeout(timer);
+  turnTimers.delete(roomId);
+}
+
+/** 每轮广播前重排：轮到真人就开始倒计时，超时自动过牌（有待收下的牌则自动收下） */
+function scheduleTurn(room: Room): void {
+  clearTurnTimer(room.id);
+  room.turnDeadline = null;
+  const current =
+    room.phase === 'playing' && room.currentPlayerId ? findPlayer(room, room.currentPlayerId) : undefined;
+  if (!current || current.isBot) return;
+
+  const pending = room.pendingSwap?.playerId === current.id;
+  const ms = pending ? PENDING_TURN_MS : current.connected ? TURN_MS : OFFLINE_TURN_MS;
+  room.turnDeadline = Date.now() + ms;
+  turnTimers.set(
+    room.id,
+    setTimeout(() => {
+      turnTimers.delete(room.id);
+      if (!findRoom(room.id) || room.phase !== 'playing') return;
+      const me = findPlayer(room, current.id);
+      if (!me || room.currentPlayerId !== me.id) return;
+      const res = applyAction(room, me.id, pending ? 'swapHandAccept' : 'pass');
+      if (!res.ok) return;
+      broadcastState(room, 'timeout');
+      if (res.ended) broadcastResult(room);
+    }, ms)
+  );
+}
+
 function broadcastState(room: Room, reason: StateReason): void {
+  scheduleTurn(room);
   for (const p of room.players) {
     if (!p.socketId) continue;
     io.to(p.socketId).emit('game:state', buildState(room, p.id, reason));
@@ -197,6 +236,7 @@ io.on('connection', (socket) => {
     data.playerId = undefined;
     if (!room || !playerId) return;
     clearBotTimer(room.id);
+    clearTurnTimer(room.id);
     const res = leaveRoom(room, playerId);
     if (!res.ok) return fail(socket.id, res.error);
     socket.leave(`room:${room.id}`);

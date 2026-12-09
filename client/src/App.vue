@@ -3,6 +3,7 @@ import EntryScreen from './components/EntryScreen.vue';
 import LeaveConfirm from './components/LeaveConfirm.vue';
 import LobbyScreen from './components/LobbyScreen.vue';
 import ResultScreen from './components/ResultScreen.vue';
+import RulesSheet from './components/RulesSheet.vue';
 import ShowdownOverlay from './components/ShowdownOverlay.vue';
 import TableScreen from './components/TableScreen.vue';
 import { finishShowdown, S } from './store';
@@ -16,9 +17,15 @@ import { finishShowdown, S } from './store';
     <ResultScreen v-else-if="S.screen === 'result'" />
 
     <ShowdownOverlay v-if="S.showdown && S.result" :result="S.result" @done="finishShowdown" />
+    <RulesSheet v-if="S.rulesOpen" @close="S.rulesOpen = false" />
     <LeaveConfirm v-if="S.confirmLeave" @cancel="S.confirmLeave = false" />
 
     <div class="conn" :class="{ 'is-on': S.reconnecting }">重连中…</div>
     <div class="toast" :class="{ show: !!S.toast }">{{ S.toast }}</div>
+
+    <div class="rotate">
+      <span>请竖屏使用</span>
+      <small>梦幻炸金花是手机竖屏游戏</small>
+    </div>
   </div>
 </template>

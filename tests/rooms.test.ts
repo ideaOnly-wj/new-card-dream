@@ -303,3 +303,12 @@ describe('机器人增删与移出玩家', () => {
     expect(findPlayer(room, b.id)).toBeDefined();
   });
 });
+
+describe('同桌重名', () => {
+  it('同名玩家自动追加 ·2 ·3，一桌不会出现两个分不清的名字', () => {
+    const { room } = createRoom('阿伟');
+    expect(add(room.id, '阿伟').name).toBe('阿伟·2');
+    expect(add(room.id, '阿伟').name).toBe('阿伟·3');
+    expect(add(room.id, '阿伟·2').name).toBe('阿伟·2·2');
+  });
+});

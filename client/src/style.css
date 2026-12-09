@@ -56,6 +56,7 @@ body {
 .screen {
   position: absolute;
   inset: 0;
+  z-index: 0;
   padding: 20px 18px calc(18px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
@@ -1766,4 +1767,104 @@ body {
   .lobby__config { gap: 6px; padding: 8px; }
   .seg button { min-height: 28px; }
   .lobby__players li { padding: 5px 8px; }
+}
+
+/* ---------- 规则入口与规则弹层 ---------- */
+.entry__foot { display: grid; gap: 8px; }
+.rulesbtn {
+  align-self: center;
+  justify-self: center;
+  padding: 6px 14px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--gold);
+  background: none;
+  border: 1px solid rgba(232, 193, 105, .35);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.overlay.rules { justify-content: center; padding: 20px; }
+.rules__panel {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: min(94%, 380px);
+  max-height: 88%;
+  padding: 26px 20px 16px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 20px;
+  background: linear-gradient(180deg, #123a2e, #081f19);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .5);
+}
+.rules__title { flex: none; margin: 6px 0 14px; font-size: 22px; color: var(--ink); }
+.rules__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 0 18px;
+  padding-left: 18px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.rules__list b { display: block; font-size: 12px; color: var(--gold); }
+.rules__list { scrollbar-width: thin; scrollbar-color: rgba(232, 193, 105, .4) transparent; }
+.rules__list::-webkit-scrollbar { width: 4px; }
+.rules__list::-webkit-scrollbar-thumb { background: rgba(232, 193, 105, .4); border-radius: 2px; }
+.rules__panel > .btn { flex: none; }
+
+.turn__timer { color: var(--gold); font-variant-numeric: tabular-nums; }
+
+/* 轮到你但设备没有震动马达（iOS / 桌面）时的兜底：牌桌边框闪一下 */
+.screen--table.is-nudge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  animation: nudgeGlow 1.6s ease-out both;
+}
+@keyframes nudgeGlow {
+  0%, 55% {
+    box-shadow: inset 0 0 0 3px rgba(232, 193, 105, .9), inset 0 0 50px rgba(232, 193, 105, .26);
+  }
+  100% {
+    box-shadow: inset 0 0 0 3px rgba(232, 193, 105, 0), inset 0 0 0 rgba(232, 193, 105, 0);
+  }
+}
+
+.lobby__rules {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  right: 12px;
+  z-index: 6;
+  padding: 5px 10px;
+  background: rgba(255, 255, 255, .08);
+  border-color: rgba(255, 255, 255, .14);
+  color: var(--muted);
+}
+
+/* 横屏兜底：浏览器不允许锁方向，横屏直接盖住不可操作的牌桌。
+   加 min-width 是为了排除竖屏弹键盘：键盘只把高度压下去，orientation 会误判成横屏 */
+.rotate { display: none; }
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 480px) {
+  .rotate {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: #07130f;
+    color: var(--ink);
+  }
+  .rotate span { font-size: 18px; letter-spacing: .1em; }
+  .rotate small { font-size: 12px; color: var(--muted); }
 }

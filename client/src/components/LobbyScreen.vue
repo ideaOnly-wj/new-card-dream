@@ -39,6 +39,7 @@ function setGrad(mult: number[]): void {
         <h2 class="roomno">{{ S.roomId }}</h2>
         <p class="lobby__hint">把房间号和二维码给同桌的人</p>
       </header>
+      <button type="button" class="rulesbtn lobby__rules" @click="S.rulesOpen = true">规则 ›</button>
 
       <div class="qr" :class="{ 'qr--loading': !S.qrDataUrl }">
         <img v-if="S.qrDataUrl" :src="S.qrDataUrl" alt="房间二维码" />

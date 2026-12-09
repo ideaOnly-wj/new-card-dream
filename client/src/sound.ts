@@ -136,6 +136,18 @@ export const Sound = {
     this.noise(0.12, { gain: 0.06, freq: 300, q: 1 });
     this.tone(70, 0.5, { type: 'sine', gain: 0.045, slideTo: 55 });
   },
+  /** 轮到你：两音上行，手机放桌上也能听见 */
+  turn() {
+    if (!this.init()) return;
+    this.tone(659, 0.14, { type: 'triangle', gain: 0.16 });
+    this.tone(880, 0.22, { type: 'triangle', gain: 0.14, delay: 0.13 });
+  },
+  /** 过牌：一声轻敲，别盖住说话 */
+  pass() {
+    if (!this.init()) return;
+    this.noise(0.05, { gain: 0.1, freq: 720, q: 1.4 });
+    this.tone(320, 0.09, { type: 'triangle', gain: 0.09, slideTo: 240 });
+  },
   tick(i = 0) {
     if (!this.init()) return;
     this.tone(220 * Math.pow(1.1, i), 0.18, { type: 'triangle', gain: 0.026 });
@@ -148,12 +160,17 @@ export const Sound = {
   },
 };
 
-export function haptic(pattern: number | number[] = 10): void {
+/**
+ * 只有带震动马达的触屏设备才会真震（iOS Safari 没有 Vibration API）。
+ * 返回是否真的震了，调用方据此降级成视觉提示。
+ */
+export function haptic(pattern: number | number[] = 10): boolean {
   try {
-    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
-    navigator.vibrate?.(pattern);
+    if (!navigator.vibrate || !window.matchMedia('(pointer: coarse)').matches) return false;
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return false;
+    return navigator.vibrate(pattern);
   } catch {
-    /* 忽略不支持的环境 */
+    return false;
   }
 }
 

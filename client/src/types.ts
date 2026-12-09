@@ -54,6 +54,8 @@ export interface StatePayload {
   swapLog: SwapEntry[];
   /** 仅发给抽牌本人：待收下的候选手牌 */
   offeredCard: Card | null;
+  /** 当前回合自动过牌的时间戳，0 表示没有倒计时（机器人/非对局中） */
+  turnDeadline: number | null;
 }
 
 export interface ResultRow {

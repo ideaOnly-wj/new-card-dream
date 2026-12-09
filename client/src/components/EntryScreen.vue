@@ -7,10 +7,14 @@ import { Card } from '../types';
 const name = ref(S.name || '阿伟');
 const room = ref('');
 const busy = ref(false);
+const fromInvite = ref(false);
+const nameEl = ref<HTMLInputElement | null>(null);
 
 onMounted(() => {
   const q = new URLSearchParams(location.search).get('r');
   if (q) room.value = q.replace(/\D/g, '').slice(0, 6);
+  fromInvite.value = room.value.length >= 4;
+  if (fromInvite.value) nameEl.value?.focus();
 });
 
 const demo: Array<[string, Card]> = [
@@ -68,17 +72,41 @@ function onJoin(): void {
     <div class="entry__form">
       <label class="field">
         <span>昵称</span>
-        <input v-model="name" maxlength="8" autocomplete="off" />
+        <input ref="nameEl" v-model="name" maxlength="8" autocomplete="off" />
       </label>
       <label class="field">
         <span>房间号</span>
-        <input v-model="room" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="加入时填" />
+        <input
+          v-model="room"
+          inputmode="numeric"
+          maxlength="6"
+          autocomplete="off"
+          placeholder="加入时填"
+          :readonly="fromInvite"
+        />
       </label>
-      <button class="btn btn--primary btn--block" :disabled="busy" @click="onCreate">新建房间</button>
-      <button class="btn btn--ghost btn--block" :disabled="busy" @click="onJoin">加入房间</button>
+      <template v-if="fromInvite">
+        <button class="btn btn--primary btn--block" :disabled="busy" @click="onJoin">
+          加入房间 {{ room }}
+        </button>
+        <button class="btn btn--ghost btn--block btn--sm" :disabled="busy" @click="onCreate">
+          自己建一个新房间
+        </button>
+      </template>
+      <template v-else>
+        <button class="btn btn--primary btn--block" :disabled="busy" @click="onCreate">新建房间</button>
+        <button class="btn btn--ghost btn--block" :disabled="busy" @click="onJoin">加入房间</button>
+      </template>
     </div>
 
-    <ul class="entry__rules">
-    </ul>
+    <div class="entry__foot">
+      <ul class="entry__rules">
+        <li>每人 1 张手牌 + 1 张明底牌 + 1 张幻想牌</li>
+        <li>过免费；换手牌喝 1×基数，换底牌喝 2×基数</li>
+        <li>一圈全过且无人换牌就开牌，最小的人按约定倍数喝</li>
+      </ul>
+
+      <button type="button" class="rulesbtn" @click="S.rulesOpen = true">规则与牌型 ›</button>
+    </div>
   </section>
 </template>
