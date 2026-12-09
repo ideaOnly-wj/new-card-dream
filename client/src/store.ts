@@ -265,6 +265,11 @@ socket.on('room:error', (p: { message: string }) => {
   }
 });
 
+/** 社交：敬一杯只是广播一句 toast，不进房间状态 */
+socket.on('room:cheer', (p: { name: string }) => {
+  toast(`${p.name} 敬大家一杯 🍻`);
+});
+
 // 被房主移出房间：本地清干净，回进房页
 socket.on('room:kicked', (p: { message?: string } = {}) => {
   toast(p.message || '你已被房主移出房间');
@@ -321,6 +326,11 @@ export function startGame(): void {
 
 export function act(type: ActionType): void {
   socket.emit('game:action', { type });
+}
+
+/** 敬大家一杯：服务端转成广播，所有人看到同一条 */
+export function cheer(): void {
+  socket.emit('room:cheer');
 }
 
 export function nextRound(): void {

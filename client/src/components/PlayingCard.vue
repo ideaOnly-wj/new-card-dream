@@ -9,8 +9,10 @@ const props = withDefaults(
     size?: string;
     back?: boolean;
     hidden?: boolean;
+    /** 幻想牌：全息卡面 + 角标，和普通牌区分开 */
+    fantasy?: boolean;
   }>(),
-  { card: null, size: 'hand', back: false, hidden: false }
+  { card: null, size: 'hand', back: false, hidden: false, fantasy: false }
 );
 
 const showFront = computed(() => !props.back && !!props.card);
@@ -26,11 +28,13 @@ const label = computed(() =>
 <template>
   <div
     class="card"
-    :class="[`card--${size}`, { 'card--red': red, 'card--back': !showFront, 'is-hidden': hidden }]"
-    role="img"
-    :aria-label="label"
+    :class="[`card--${size}`, { 'card--red': red, 'card--back': !showFront, 'card--fantasy': fantasy && showFront, 'is-hidden': hidden }]"
+    :role="showFront ? 'img' : undefined"
+    :aria-label="showFront ? label : undefined"
+    :aria-hidden="showFront ? undefined : true"
   >
     <template v-if="showFront">
+      <span v-if="fantasy" class="card__ghost" aria-hidden="true">幻</span>
       <span class="card__corner card__corner--tl">
         <b :class="{ 'card__rank--marked': marked }">{{ rank }}</b><i>{{ sym }}</i>
       </span>

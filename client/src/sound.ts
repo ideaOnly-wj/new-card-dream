@@ -175,6 +175,14 @@ export const Sound = {
     this.tone(260, 0.9, { type: 'sine', gain: 0.03 });
     this.noise(0.5, { gain: 0.05, freq: 220, q: 0.5 });
   },
+  /** 稀有牌型亮牌：上行的三音号角 */
+  crown() {
+    if (!this.init()) return;
+    [523, 659, 784, 1047].forEach((f, i) => {
+      this.tone(f, 0.3 - i * 0.03, { type: 'triangle', gain: 0.16, delay: i * 0.08 });
+    });
+    this.noise(0.25, { gain: 0.05, freq: 3200, q: 0.7, delay: 0.24 });
+  },
 };
 
 /**

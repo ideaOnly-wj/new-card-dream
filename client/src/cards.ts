@@ -21,3 +21,12 @@ export function cardName(c: Card): string {
 export function cups(v: number): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
+
+/** 座位动物头像：按玩家 id 固定，重连、换设备看到的是同一只 */
+const ANIMALS = ['🐯', '🦊', '🐼', '🐵', '🐸', '🐷', '🦁', '🐺'];
+
+export function animalOf(id: string): string {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 997;
+  return ANIMALS[h % ANIMALS.length];
+}

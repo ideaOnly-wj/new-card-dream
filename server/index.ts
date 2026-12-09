@@ -311,6 +311,14 @@ io.on('connection', (socket) => {
     broadcastState(room, 'next');
   });
 
+  // 社交：敬一杯，整桌收到同一条广播（不进房间状态，刷新即消失）
+  socket.on('room:cheer', () => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    const player = room && data.playerId ? findPlayer(room, data.playerId) : undefined;
+    if (!room || !player) return;
+    io.to(`room:${room.id}`).emit('room:cheer', { name: player.name });
+  });
+
   socket.on('disconnect', () => {
     const room = data.roomId ? findRoom(data.roomId) : undefined;
     if (!room || !data.playerId) return;

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { cardName, cups } from '../cards';
+import { animalOf, cardName, cups } from '../cards';
 import { REDUCE, Sound, haptic } from '../sound';
-import { S, act, askLeave, isMyTurn, playerById, setFast, setSound, toast } from '../store';
+import { S, act, askLeave, cheer, isMyTurn, playerById, setFast, setSound, toast } from '../store';
 import { Card } from '../types';
 import CardViewer from './CardViewer.vue';
 import PlayingCard from './PlayingCard.vue';
@@ -594,12 +594,15 @@ onBeforeUnmount(() => {
     <header class="tabletop">
       <span>房间 <b>{{ S.roomId }}</b></span>
       <span class="tabletop__right">
+        <button type="button" class="soundbtn soundbtn--cheer" aria-label="敬大家一杯" @click="cheer">
+          🍻
+        </button>
         <button
           type="button"
           class="soundbtn"
           :class="{ 'is-off': !S.soundOn }"
           :aria-pressed="S.soundOn"
-          aria-label="音效"
+          :aria-label="`音效（${S.soundOn ? '开' : '关'}）`"
           @click="toggleSound"
         >
           ♪
@@ -610,7 +613,7 @@ onBeforeUnmount(() => {
           class="soundbtn"
           :class="{ 'is-off': !S.fast }"
           :aria-pressed="S.fast"
-          aria-label="快速演出"
+          :aria-label="`快速演出（${S.fast ? '开' : '关'}）`"
           @click="toggleFast"
         >
           快
@@ -640,7 +643,7 @@ onBeforeUnmount(() => {
           'is-dealt': landingIds.includes(p.id),
         }"
       >
-        <span class="seat__avatar" aria-hidden="true">{{ p.name.slice(-1) }}</span>
+        <span class="seat__avatar" aria-hidden="true">{{ animalOf(p.id) }}</span>
         <span class="seat__meta">
           <span class="seat__name">{{ p.name }}{{ p.id === S.playerId ? '（你）' : '' }}</span>
           <span class="seat__drink">{{ seatMeta(p) }}</span>
@@ -696,6 +699,7 @@ onBeforeUnmount(() => {
           }"
         ></i>
       </div>
+      <span class="tablemark" aria-hidden="true">梦幻炸金花</span>
     </div>
 
     <footer class="actionbar">

@@ -44,6 +44,10 @@ const revealIds = computed(() => {
 
 const currentRow = computed<ResultRow | undefined>(() => rowById.value.get(revealIds.value[index.value]));
 const mins = computed(() => props.result.rows.filter((r) => r.isMin));
+const rare = computed(() => {
+  const row = currentRow.value;
+  return row ? row.type === 'trips' || row.type === 'straightFlush' : false;
+});
 
 const eyebrow = computed(() => {
   if (stage.value === 'intro') return '一圈全过';
@@ -62,14 +66,18 @@ const verdictNote = computed(() => {
   const bits: string[] = [];
   if (first.swapCups > 0) bits.push('含换牌时已喝的罚酒');
   bits.push(`命中最小 ${first.mult}×基数`);
-  if (props.result.trips || props.result.straightFlushes) {
-    bits.push(`豹子×${props.result.trips} · 同花顺×${props.result.straightFlushes} 加底`);
-  }
-  if (mins.value.length > 1) {
-    bits.push(mins.value.map((m) => `${m.name} ${cups(m.total)} 杯`).join(' / '));
-  }
+  const bonus: string[] = [];
+  if (props.result.trips) bonus.push(`豹子×${props.result.trips}`);
+  if (props.result.straightFlushes) bonus.push(`同花顺×${props.result.straightFlushes}`);
+  if (bonus.length) bits.push(`${bonus.join(' · ')} 加底`);
   return bits.join(' · ');
 });
+
+/** 只亮第一人的牌；杯数按全场本轮合计 */
+const roundTotal = computed(() => props.result.rows.reduce((sum, r) => sum + r.total, 0));
+const verdictLabel = computed(() =>
+  mins.value.length > 1 ? `本轮最少 ${mins.value.length} 人喝酒` : '本轮最小'
+);
 
 const minCards = computed(() => {
   const first = mins.value[0];
@@ -89,7 +97,10 @@ onMounted(async () => {
   for (let i = 0; i < revealIds.value.length; i += 1) {
     index.value = i;
     Sound.tick(i);
-    if (revealIds.value[i] === S.playerId) haptic(10);
+    if (rare.value) {
+      Sound.crown();
+      haptic([16, 40, 16]);
+    } else if (revealIds.value[i] === S.playerId) haptic(10);
     await waitStep(1050);
   }
   stage.value = 'compare';
@@ -124,7 +135,7 @@ onMounted(async () => {
         开牌<span><i></i><i></i><i></i></span>
       </p>
 
-      <div v-else-if="stage === 'reveal' && currentRow" class="reveal">
+      <div v-else-if="stage === 'reveal' && currentRow" class="reveal" :class="{ 'is-rare': rare }">
         <div class="reveal__head">
           <p class="reveal__name">
             {{ currentRow.name }}<em v-if="currentRow.playerId === S.playerId">你</em>
@@ -141,7 +152,7 @@ onMounted(async () => {
             <span class="card-label">底牌</span>
           </div>
           <div class="reveal__cell reveal__cell--fantasy">
-            <PlayingCard :card="currentRow.fantasy" size="reveal" />
+            <PlayingCard :card="currentRow.fantasy" size="reveal" fantasy />
             <span class="card-label">幻想牌</span>
           </div>
         </div>
@@ -152,15 +163,20 @@ onMounted(async () => {
       </p>
 
       <div v-else-if="stage === 'verdict' && mins.length" class="verdict">
-        <p class="verdict__label">{{ mins.length > 1 ? '并列最小' : '本轮最小' }}</p>
+        <p class="verdict__label">{{ verdictLabel }}</p>
         <p class="verdict__names">
-          {{ mins.map((m) => m.name).join(' · ')
-          }}<em v-if="mins.some((m) => m.playerId === S.playerId)"> 你</em>
+          {{ mins[0].name }}<em v-if="mins[0].playerId === S.playerId"> 你</em>
         </p>
         <div class="verdict__cards">
-          <PlayingCard v-for="(card, i) in minCards" :key="i" :card="card" size="verdict" />
+          <PlayingCard
+            v-for="(card, i) in minCards"
+            :key="i"
+            :card="card"
+            size="verdict"
+            :fantasy="i === 2"
+          />
         </div>
-        <p class="verdict__drink">本轮共喝 <b>{{ cups(mins[0].total) }}</b> 杯</p>
+        <p class="verdict__drink">本轮共喝 <b>{{ cups(roundTotal) }}</b> 杯</p>
         <p class="verdict__note">{{ verdictNote }}</p>
       </div>
     </div>

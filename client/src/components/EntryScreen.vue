@@ -62,7 +62,7 @@ function onJoin(): void {
         <template v-for="([label, card], i) in demo" :key="label">
           <span v-if="i > 0" class="demo__op">+</span>
           <div class="demo__cell">
-            <PlayingCard :card="card" size="demo" />
+            <PlayingCard :card="card" size="demo" :fantasy="label === '幻想牌'" />
             <span>{{ label }}</span>
           </div>
         </template>

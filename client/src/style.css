@@ -269,8 +269,7 @@ body {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 14px;
   background: linear-gradient(160deg, #2c7a5c, #17503c);
 }
 .lobby__players .me { color: var(--gold); }
@@ -318,6 +317,12 @@ body {
   padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
   gap: 10px;
   overflow: hidden;
+  /* 绒布纹理：细密斜纹 + 暗角，让桌面有场合感 */
+  background-image:
+    repeating-linear-gradient(45deg, rgba(0, 0, 0, .06) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, .025) 0 1px, transparent 1px 3px),
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, .05), transparent 62%),
+    radial-gradient(circle at 50% 50%, transparent 52%, rgba(0, 0, 0, .42) 100%);
 }
 .tabletop {
   display: flex;
@@ -345,6 +350,7 @@ body {
   cursor: pointer;
 }
 .soundbtn.is-off { color: var(--muted); opacity: .75; }
+.soundbtn--cheer { font-size: 14px; background: rgba(232, 193, 105, .16); }
 .soundbtn.is-off::after {
   content: "";
   position: absolute;
@@ -436,8 +442,7 @@ body {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 15px;
   background: linear-gradient(160deg, #2c7a5c, #17503c);
 }
 .seat.is-turn .seat__avatar {
@@ -519,6 +524,16 @@ body {
   pointer-events: none;
 }
 .table-center > * { position: relative; }
+/* 桌面字标：不抢视线，只在绒布角落点一下品牌 */
+.table-center > .tablemark {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  font-size: 9px;
+  letter-spacing: .32em;
+  color: rgba(232, 193, 105, .3);
+  pointer-events: none;
+}
 .community { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .community__label {
   font-size: 10px;
@@ -858,6 +873,38 @@ body {
   font-size: calc(var(--fs) * 1.6);
   opacity: .08;
 }
+/* 幻想牌：全息流光 + 角标，一眼和普通牌区分 */
+.card--fantasy {
+  box-shadow: 0 0 0 1px rgba(232, 193, 105, .7), 0 6px 16px rgba(0, 0, 0, .35),
+    0 0 20px rgba(140, 220, 255, .25);
+}
+.card--fantasy::before {
+  content: "";
+  position: absolute;
+  inset: -30%;
+  background: linear-gradient(115deg, transparent 30%, rgba(140, 220, 255, .45) 45%,
+    rgba(255, 235, 180, .5) 52%, rgba(190, 160, 255, .4) 60%, transparent 72%);
+  mix-blend-mode: screen;
+  animation: fantasyShift 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+.card__ghost {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  z-index: 1;
+  padding: 0 .2em;
+  font-size: max(7px, calc(var(--fs) * .36));
+  font-weight: 700;
+  line-height: 1.3;
+  color: #2a1d05;
+  background: linear-gradient(180deg, #f4d68f, #c99a3c);
+  border-radius: 3px;
+}
+@keyframes fantasyShift {
+  0% { transform: translateX(-40%) rotate(8deg); }
+  100% { transform: translateX(40%) rotate(8deg); }
+}
 
 .card--hand { --w: 68px; --fs: 26px; }
 .card--peek { --fs: 32px; }
@@ -875,12 +922,26 @@ body {
 .card--demo { --w: 54px; --fs: 20px; }
 
 .card--back {
-  background: #1b2b52;
-  border: 1px solid rgba(255, 255, 255, .34);
-  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, .09) 0 2px, transparent 2px 6px),
-    repeating-linear-gradient(-45deg, rgba(255, 255, 255, .06) 0 2px, transparent 2px 6px);
+  background: #0e332a;
+  border: 1px solid rgba(232, 193, 105, .5);
+  background-image: repeating-linear-gradient(45deg, rgba(232, 193, 105, .16) 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(-45deg, rgba(232, 193, 105, .1) 0 1px, transparent 1px 5px),
+    radial-gradient(circle at 50% 50%, #16513d, #0a2a21 72%);
   box-shadow: 0 2px 6px rgba(0, 0, 0, .35);
 }
+/* 牌背中央的金色菱形徽记 */
+.card--back::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 34%;
+  aspect-ratio: 1;
+  border: 1px solid rgba(232, 193, 105, .55);
+  transform: rotate(45deg);
+  box-shadow: inset 0 0 6px rgba(232, 193, 105, .2);
+}
+.card--seat.card--back::before { display: none; }
 .seat .card--back { opacity: .9; }
 
 .card.flip { animation: flip .4s ease both; }
@@ -974,10 +1035,14 @@ body {
   white-space: nowrap;
 }
 .tag--min { background: rgba(232, 193, 105, .92); color: #2a1d05; font-weight: 700; }
+.tag--rare:not(.tag--min) {
+  color: var(--gold);
+  background: rgba(232, 193, 105, .14);
+  box-shadow: inset 0 0 0 1px rgba(232, 193, 105, .55), 0 0 10px rgba(232, 193, 105, .2);
+}
 .row__cards { display: flex; gap: 8px; }
 .cell { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .cell__label { font-size: 9px; color: var(--muted); }
-.cell--fantasy .card { box-shadow: 0 0 0 1px rgba(232, 193, 105, .55), 0 4px 10px rgba(0, 0, 0, .3); }
 .row__break { margin: 0; font-size: 10.5px; line-height: 1.55; color: var(--muted); }
 
 .result__foot {
@@ -1261,12 +1326,16 @@ body {
 .viewer__name.is-on { opacity: 1; transform: none; }
 .viewer__hint { margin: 0; font-size: 10.5px; color: var(--muted); }
 .viewer__best {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   margin: 2px 0 0;
   font-size: 11.5px;
   color: var(--muted);
 }
 .viewer__best b { color: var(--gold); font-size: 13px; }
-.viewer__best span { margin-left: 6px; font-size: 10.5px; }
+.viewer__best span { font-size: 10.5px; }
 .viewer__foot {
   position: relative;
   z-index: 2;
@@ -1554,6 +1623,46 @@ body {
   box-shadow: 0 0 0 1px rgba(232, 193, 105, .6), 0 8px 20px rgba(0, 0, 0, .4);
 }
 .reveal__cell--fantasy .card-label { color: var(--gold); }
+
+/* 稀有牌型：金色放射光 + 卡片发光，给全场一个峰值 */
+.reveal.is-rare .reveal__cards { position: relative; }
+.reveal.is-rare .reveal__cards::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 330px;
+  height: 330px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(232, 193, 105, .4), transparent 10%,
+    rgba(232, 193, 105, .4) 20%, transparent 30%, rgba(232, 193, 105, .4) 40%, transparent 50%,
+    rgba(232, 193, 105, .4) 60%, transparent 70%, rgba(232, 193, 105, .4) 80%, transparent 90%,
+    rgba(232, 193, 105, .4));
+  filter: blur(7px);
+  opacity: 0;
+  animation: rareRays 1.3s ease-out both;
+  pointer-events: none;
+}
+.reveal.is-rare .reveal__cell { position: relative; z-index: 1; }
+.reveal.is-rare .reveal__cell .card {
+  box-shadow: 0 0 0 1px rgba(232, 193, 105, .9), 0 0 30px rgba(232, 193, 105, .45);
+}
+.reveal.is-rare .reveal__type {
+  color: #2a1d05;
+  background: var(--gold);
+  border-color: var(--gold);
+  animation: rarePulse 1.1s ease-in-out 2;
+}
+@keyframes rareRays {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.5) rotate(0deg); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.15) rotate(24deg); }
+}
+@keyframes rarePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(232, 193, 105, .5); }
+  50% { box-shadow: 0 0 18px 3px rgba(232, 193, 105, .5); }
+}
 
 .verdict {
   width: 100%;

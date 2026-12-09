@@ -24,14 +24,20 @@ const minNames = computed(() =>
 );
 const myNight = computed(() => S.nightCups[S.playerId] ?? 0);
 
+/** 加底只在真出现时提，避免「豹子×0 · 同花顺×0」这种噪音 */
+const bonusText = computed(() => {
+  if (!res.value) return '';
+  const bits: string[] = [];
+  if (res.value.trips) bits.push(`豹子×${res.value.trips}`);
+  if (res.value.straightFlushes) bits.push(`同花顺×${res.value.straightFlushes}`);
+  return bits.join(' · ');
+});
+
 const subText = computed(() => {
   if (!res.value) return '';
   const comm = res.value.communityCard;
   const sym = SUIT[comm.s].sym;
-  const bonus =
-    res.value.trips || res.value.straightFlushes
-      ? ` · 豹子×${res.value.trips} 同花顺×${res.value.straightFlushes}`
-      : '';
+  const bonus = bonusText.value ? ` · ${bonusText.value}` : '';
   return `底牌 ${rankLabel(comm.r)}${sym} · 基数 ${cups(res.value.base)} 杯${bonus}`;
 });
 
@@ -46,9 +52,7 @@ function breakdown(r: ResultRow): string {
   }
   if (r.isMin) bits.push(`命中最小 ${r.mult}×基数 → ${cups(r.minCups)} 杯`);
   if (r.bonus && res.value) {
-    bits.push(
-      `加底 豹子×${res.value.trips} · 同花顺×${res.value.straightFlushes} → ${cups(r.bonus)} 杯`
-    );
+    bits.push(`加底 ${bonusText.value} → ${cups(r.bonus)} 杯`);
   }
   if (!bits.length) bits.push('本轮没喝');
   return bits.join(' · ');
@@ -78,7 +82,9 @@ function breakdown(r: ResultRow): string {
         <div class="row__top">
           <span class="row__name">{{ r.name }}{{ r.playerId === S.playerId ? '（你）' : '' }}</span>
           <span v-if="r.isMin" class="tag tag--min">最小</span>
-          <span class="tag">{{ r.typeLabel }}</span>
+          <span class="tag" :class="{ 'tag--rare': r.type === 'trips' || r.type === 'straightFlush' }">
+            {{ r.typeLabel }}
+          </span>
           <span class="row__total">{{ cups(r.total) }} 杯</span>
         </div>
         <div class="row__cards">
@@ -91,7 +97,7 @@ function breakdown(r: ResultRow): string {
             <span class="cell__label">底牌</span>
           </div>
           <div class="cell cell--fantasy">
-            <PlayingCard :card="r.fantasy" size="result" />
+            <PlayingCard :card="r.fantasy" size="result" fantasy />
             <span class="cell__label">幻想牌</span>
           </div>
         </div>

@@ -21,7 +21,7 @@ import { finishShowdown, S } from './store';
     <LeaveConfirm v-if="S.confirmLeave" @cancel="S.confirmLeave = false" />
 
     <div class="conn" :class="{ 'is-on': S.reconnecting }">重连中…</div>
-    <div class="toast" :class="{ show: !!S.toast }">{{ S.toast }}</div>
+    <div class="toast" :class="{ show: !!S.toast }" role="status" aria-live="polite">{{ S.toast }}</div>
 
     <div class="rotate">
       <span>请竖屏使用</span>

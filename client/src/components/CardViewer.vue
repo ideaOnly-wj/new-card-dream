@@ -61,8 +61,8 @@ function close(): void {
         </p>
         <p class="viewer__hint">手牌 · 底牌是明牌，第三张按规则自动补最优</p>
         <p v-if="S.myBest" class="viewer__best">
-          按最优幻想：<b>{{ S.myBest.label }}</b>
-          <span>幻想牌 {{ cardName(S.myBest.fantasy) }}</span>
+          <PlayingCard :card="S.myBest.fantasy" size="result" fantasy />
+          <span>按最优幻想：<b>{{ S.myBest.label }}</b> · {{ cardName(S.myBest.fantasy) }}</span>
         </p>
       </div>
     </div>

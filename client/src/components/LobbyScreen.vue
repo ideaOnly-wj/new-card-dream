@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { cups } from '../cards';
+import { animalOf, cups } from '../cards';
 import { addBot, askLeave, isHost, kickPlayer, removeBot, S, startGame, updateConfig } from '../store';
 
 const host = computed(isHost);
@@ -50,7 +50,7 @@ function setGrad(mult: number[]): void {
 
 <ul class="lobby__players">
         <li v-for="p in players" :key="p.id">
-          <span class="avatar" aria-hidden="true">{{ p.name.slice(-1) }}</span>
+          <span class="avatar" aria-hidden="true">{{ animalOf(p.id) }}</span>
           <span class="pname" :class="{ me: p.id === S.playerId }">
             {{ p.name }}{{ p.id === S.playerId ? '（你）' : '' }}{{ p.id === S.hostId ? ' · 房主' : '' }}{{
               p.isBot ? ' · 机器人' : ''
