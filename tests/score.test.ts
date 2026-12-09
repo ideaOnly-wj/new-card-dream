@@ -66,11 +66,11 @@ describe('开牌结算', () => {
     expect(res.mins.map((r) => r.mult)).toEqual([6, 5, 4]);
   });
 
-  it('三同 +2×基数、顺金 +1×基数加底，只叠加给喝酒的人', () => {
+  it('豹子 +2×基数、同花顺 +1×基数加底，只叠加给喝酒的人', () => {
     const res = settle(
       [
-        entry('trips', c(9, 's'), COMM), // 三同 9
-        entry('sf', c(10, 'd'), COMM), // 顺金 9-10-J
+        entry('trips', c(9, 's'), COMM), // 豹子 9
+        entry('sf', c(10, 'd'), COMM), // 同花顺 9-10-J
         entry('c', c(2, 'h'), COMM), // 对子 9（最小）
         entry('d', c(4, 'c'), COMM),
       ],

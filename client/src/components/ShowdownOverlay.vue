@@ -9,11 +9,29 @@ import PlayingCard from './PlayingCard.vue';
 const props = defineProps<{ result: ResultPayload }>();
 const emit = defineEmits<{ (e: 'done'): void }>();
 
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 const on = ref(false);
 const stage = ref<'intro' | 'reveal' | 'compare' | 'verdict'>('intro');
 const index = ref(0);
+
+let advance: (() => void) | null = null;
+
+/** 开牌等待：快速模式提速，点击屏幕只推进当前一步，不跳过任何一人的亮牌 */
+function waitStep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    let timer = 0;
+    const finish = () => {
+      clearTimeout(timer);
+      if (advance === finish) advance = null;
+      resolve();
+    };
+    timer = window.setTimeout(finish, Math.max(40, ms * (S.fast ? 0.55 : 1)));
+    advance = finish;
+  });
+}
+
+function tapNext(): void {
+  advance?.();
+}
 
 const rowById = computed(() => new Map(props.result.rows.map((r) => [r.playerId, r])));
 
@@ -45,7 +63,7 @@ const verdictNote = computed(() => {
   if (first.swapCups > 0) bits.push('含换牌时已喝的罚酒');
   bits.push(`命中最小 ${first.mult}×基数`);
   if (props.result.trips || props.result.straightFlushes) {
-    bits.push(`三同×${props.result.trips} · 顺金×${props.result.straightFlushes} 加底`);
+    bits.push(`豹子×${props.result.trips} · 同花顺×${props.result.straightFlushes} 加底`);
   }
   if (mins.value.length > 1) {
     bits.push(mins.value.map((m) => `${m.name} ${cups(m.total)} 杯`).join(' / '));
@@ -66,27 +84,34 @@ onMounted(async () => {
     emit('done');
     return;
   }
-  await wait(900);
+  await waitStep(900);
   stage.value = 'reveal';
   for (let i = 0; i < revealIds.value.length; i += 1) {
     index.value = i;
     Sound.tick(i);
     if (revealIds.value[i] === S.playerId) haptic(10);
-    await wait(1050);
+    await waitStep(1050);
   }
   stage.value = 'compare';
   Sound.lock();
-  await wait(1000);
+  await waitStep(1000);
   stage.value = 'verdict';
   Sound.gong();
   haptic(mins.value.some((m) => m.playerId === S.playerId) ? [30, 60, 30] : 20);
-  await wait(2200);
+  await waitStep(2200);
   emit('done');
 });
 </script>
 
 <template>
-  <div class="overlay showdown" :class="{ 'is-on': on }" role="dialog" aria-modal="true" aria-label="开牌">
+  <div
+    class="overlay showdown"
+    :class="{ 'is-on': on }"
+    role="dialog"
+    aria-modal="true"
+    aria-label="开牌"
+    @click="tapNext"
+  >
     <div class="overlay__scrim overlay__scrim--solid"></div>
     <header class="showdown__top">
       <p class="overlay__eyebrow">{{ eyebrow }}</p>
@@ -141,5 +166,6 @@ onMounted(async () => {
     </div>
 
     <p class="showdown__ticker">{{ ticker }}</p>
+    <p class="showdown__skip">点击屏幕继续</p>
   </div>
 </template>

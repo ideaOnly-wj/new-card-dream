@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import {
   addBot,
   applyAction,
+  botAction,
   buildState,
   createRoom,
   findPlayer,
@@ -117,7 +118,7 @@ function broadcastState(room: Room, reason: StateReason): void {
     if (!p.socketId) continue;
     io.to(p.socketId).emit('game:state', buildState(room, p.id, reason));
   }
-  // 机器人轮到说话时自动过牌，避免牌桌等人卡住
+  // 机器人轮到说话时自动行动：弱牌会换手牌，避免单机试玩看不到换牌
   const botId = room.phase === 'playing' ? room.currentPlayerId : null;
   const bot = botId ? findPlayer(room, botId) : undefined;
   if (!bot?.isBot || botTimers.has(room.id)) return;
@@ -126,14 +127,13 @@ function broadcastState(room: Room, reason: StateReason): void {
     setTimeout(() => {
       botTimers.delete(room.id);
       if (!findRoom(room.id)) return;
-      const res = applyAction(room, bot.id, 'pass');
+      const type = botAction(room, bot.id);
+      const res = applyAction(room, bot.id, type);
       if (!res.ok) return;
-      if (res.ended) {
-        broadcastState(room, 'pass');
-        broadcastResult(room);
-      } else {
-        broadcastState(room, 'pass');
-      }
+      const reason: StateReason =
+        type === 'swapHand' ? 'swapHandOffer' : type === 'swapHandAccept' ? 'swapHand' : 'pass';
+      broadcastState(room, reason);
+      if (res.ended) broadcastResult(room);
     }, 700)
   );
 }

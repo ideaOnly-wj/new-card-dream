@@ -18,13 +18,19 @@ const nextDealerName = computed(() => {
 const isHost = computed(() => Boolean(S.playerId) && S.hostId === S.playerId);
 const nextText = computed(() => (isHost.value ? '发下一局' : `等 ${nextDealerName.value} 发牌`));
 
+const mine = computed(() => res.value?.rows.find((r) => r.playerId === S.playerId) ?? null);
+const minNames = computed(() =>
+  (res.value?.rows.filter((r) => r.isMin) ?? []).map((r) => `${r.name} ${cups(r.total)} 杯`).join(' / ')
+);
+const myNight = computed(() => S.nightCups[S.playerId] ?? 0);
+
 const subText = computed(() => {
   if (!res.value) return '';
   const comm = res.value.communityCard;
   const sym = SUIT[comm.s].sym;
   const bonus =
     res.value.trips || res.value.straightFlushes
-      ? ` · 三同×${res.value.trips} 顺金×${res.value.straightFlushes}`
+      ? ` · 豹子×${res.value.trips} 同花顺×${res.value.straightFlushes}`
       : '';
   return `底牌 ${rankLabel(comm.r)}${sym} · 基数 ${cups(res.value.base)} 杯${bonus}`;
 });
@@ -41,7 +47,7 @@ function breakdown(r: ResultRow): string {
   if (r.isMin) bits.push(`命中最小 ${r.mult}×基数 → ${cups(r.minCups)} 杯`);
   if (r.bonus && res.value) {
     bits.push(
-      `加底 三同×${res.value.trips} · 顺金×${res.value.straightFlushes} → ${cups(r.bonus)} 杯`
+      `加底 豹子×${res.value.trips} · 同花顺×${res.value.straightFlushes} → ${cups(r.bonus)} 杯`
     );
   }
   if (!bits.length) bits.push('本轮没喝');
@@ -54,6 +60,10 @@ function breakdown(r: ResultRow): string {
     <header class="result__head">
       <p class="eyebrow">开牌</p>
       <h2>本局结算</h2>
+      <div class="result__summary">
+        <p v-if="minNames">最小 · {{ minNames }}</p>
+        <p v-if="mine">你 · 本轮 <b>{{ cups(mine.total) }}</b> 杯 · 今晚 <b>{{ cups(myNight) }}</b> 杯</p>
+      </div>
       <p class="result__sub">{{ subText }}</p>
     </header>
 
@@ -91,14 +101,13 @@ function breakdown(r: ResultRow): string {
 
     <div class="result__foot">
       <p class="result__next">下一局由 <b>{{ nextDealerName }}</b> 发牌</p>
-      <p class="result__hint">
-        {{ isHost ? '' : '由房主发牌，把手机交给房主。' }}
-      </p>
       <button class="btn btn--primary btn--block" :disabled="!isHost" @click="nextRound">
         {{ nextText }}
       </button>
-      <button class="btn btn--ghost btn--block btn--sm" @click="logOpen = true">换牌记录</button>
-      <button class="btn btn--ghost btn--block btn--sm" @click="askLeave">离开房间</button>
+      <div class="result__tools">
+        <button class="btn btn--ghost btn--sm" @click="logOpen = true">换牌记录</button>
+        <button class="btn btn--ghost btn--sm" @click="askLeave">离开房间</button>
+      </div>
     </div>
     <SwapLogOverlay v-if="logOpen" @close="logOpen = false" />
   </section>

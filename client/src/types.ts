@@ -54,6 +54,8 @@ export interface StatePayload {
   swapLog: SwapEntry[];
   /** 仅发给抽牌本人：待收下的候选手牌 */
   offeredCard: Card | null;
+  /** 本人的「手牌 + 底牌」按规则自动补出的最优幻想，看牌时明示 */
+  myBest: { label: string; fantasy: Card } | null;
   /** 当前回合自动过牌的时间戳，0 表示没有倒计时（机器人/非对局中） */
   turnDeadline: number | null;
 }
@@ -88,4 +90,6 @@ export interface ResultPayload {
   dealerId: string;
   order: string[];
   rows: ResultRow[];
+  /** 第几局，客户端按它累计今晚酒量，避免同一局重复下发时加两遍 */
+  round: number;
 }

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { evaluateHand, handTypeLabel } from '../server/engine/hand';
 import {
   addBot,
   applyAction,
+  botAction,
   buildState,
   createRoom,
   findPlayer,
@@ -310,5 +312,53 @@ describe('同桌重名', () => {
     expect(add(room.id, '阿伟').name).toBe('阿伟·2');
     expect(add(room.id, '阿伟').name).toBe('阿伟·3');
     expect(add(room.id, '阿伟·2').name).toBe('阿伟·2·2');
+  });
+});
+
+describe('机器人决策与局号', () => {
+  it('弱对子更愿意换手牌，强牌只小额诈唬，有候选牌先收下', () => {
+    const { room, player: host } = createRoom('A');
+    addBot(room, host.id);
+    const bot = room.players.find((p) => p.isBot)!;
+
+    room.communityCard = { r: 9, s: 'h' };
+    bot.holeCard = { r: 5, s: 's' }; // 对子 9，弱牌 70%
+    expect(botAction(room, bot.id, 0.1)).toBe('swapHand');
+    expect(botAction(room, bot.id, 0.5)).toBe('swapHand');
+    expect(botAction(room, bot.id, 0.8)).toBe('pass');
+
+    bot.holeCard = { r: 12, s: 's' }; // 对子 Q，中等牌 45%
+    expect(botAction(room, bot.id, 0.4)).toBe('swapHand');
+    expect(botAction(room, bot.id, 0.5)).toBe('pass');
+
+    bot.holeCard = { r: 9, s: 's' }; // 豹子 9，强牌 5% 诈唬
+    expect(botAction(room, bot.id, 0.01)).toBe('swapHand');
+    expect(botAction(room, bot.id, 0.5)).toBe('pass');
+
+    room.pendingSwap = { playerId: bot.id, card: { r: 2, s: 'd' } };
+    expect(botAction(room, bot.id, 0.99)).toBe('swapHandAccept');
+    room.pendingSwap = null;
+  });
+
+  it('每发一局局号 +1，看牌时只给本人下发最优幻想', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    startGame(room, host.id);
+    expect(room.round).toBe(1);
+    expect(getResult(room).round).toBe(1);
+
+    const state = buildState(room, b.id, 'start');
+    const best = evaluateHand(b.holeCard!, room.communityCard!);
+    expect(state.myBest).toEqual({ label: handTypeLabel(best), fantasy: best.fantasy });
+
+    const late = joinRoom(room.id, 'C');
+    if ('error' in late) throw new Error(late.error);
+    expect(buildState(room, late.player.id, 'joined').myBest).toBeNull();
+
+    applyAction(room, b.id, 'pass');
+    applyAction(room, host.id, 'pass');
+    expect(room.phase).toBe('result');
+    expect(nextRound(room, host.id).ok).toBe(true);
+    expect(room.round).toBe(2);
   });
 });

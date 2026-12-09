@@ -8,9 +8,9 @@ const players = computed(() => S.players);
 const hasBot = computed(() => players.value.some((p) => p.isBot));
 const baseOptions = [0.5, 1, 2];
 const gradOptions = [
-  { label: '最小 1 人', mult: [6] },
-  { label: '最小 2 人', mult: [6, 5] },
-  { label: '最小 3 人', mult: [6, 5, 4] },
+  { label: '1 人 · 6×', mult: [6] },
+  { label: '2 人 · 6/5×', mult: [6, 5] },
+  { label: '3 人 · 6/5/4×', mult: [6, 5, 4] },
 ];
 
 const baseLabel = (b: number) => (b === 0.5 ? '半杯' : `${cups(b)} 杯`);
@@ -86,7 +86,7 @@ function setGrad(mult: number[]): void {
           </div>
         </div>
         <div class="cfgrow">
-          <span>最小几人喝</span>
+          <span>最小几人喝（倍数）</span>
           <div class="seg">
             <button
               v-for="g in gradOptions"
@@ -99,6 +99,7 @@ function setGrad(mult: number[]): void {
             </button>
           </div>
         </div>
+        <p class="cfgrow__note">最小的喝最多，其后按 5×、4× 递减</p>
         <div class="cfgrow">
           <span>机器人</span>
           <div class="seg">

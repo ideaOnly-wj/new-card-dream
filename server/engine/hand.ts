@@ -24,9 +24,9 @@ export function cardLabel(c: Card): string {
 export function handTypeLabel(h: EvaluatedHand): string {
   const r = rankLabel(h.ranks[0]);
   const names: Record<HandType, string> = {
-    trips: `三同 ${r}`,
-    straightFlush: `顺金 ${r}`,
-    flush: `金花 ${r}`,
+    trips: `豹子 ${r}`,
+    straightFlush: `同花顺 ${r}`,
+    flush: `同花 ${r}`,
     straight: `顺子 ${r}`,
     pair: `对子 ${r}`,
   };
@@ -57,7 +57,7 @@ export function evaluateHand(hole: Card, community: Card): EvaluatedHand {
   const max = Math.max(hole.r, community.r);
   const min = Math.min(hole.r, community.r);
 
-  // 点数相同 → 可幻想成三同（最高牌型）
+  // 点数相同 → 可幻想成豹子（最高牌型）
   if (hole.r === community.r) {
     return {
       hole,
@@ -68,7 +68,7 @@ export function evaluateHand(hole: Card, community: Card): EvaluatedHand {
     };
   }
 
-  // 同花色 → 顺金（点数能连上）或金花
+  // 同花色 → 同花顺（点数能连上）或同花
   if (hole.s === community.s) {
     const f = straightFantasy(hole.r, community.r);
     if (f !== null) {
@@ -81,7 +81,7 @@ export function evaluateHand(hole: Card, community: Card): EvaluatedHand {
         ranks: [high, high - 1, high - 2],
       };
     }
-    // 金花：幻想牌必须是同花色的另一张，不能与已有的两张重复
+    // 同花：幻想牌必须是同花色的另一张，不能与已有的两张重复
     let fr = 14;
     while (fr === hole.r || fr === community.r) fr -= 1;
     return {

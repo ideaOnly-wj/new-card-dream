@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { cardName } from '../cards';
+import { S } from '../store';
 import { Card } from '../types';
 import { REDUCE, Sound } from '../sound';
 import PlayingCard from './PlayingCard.vue';
@@ -58,7 +59,11 @@ function close(): void {
         <p class="viewer__name" :class="{ 'is-on': flipped }">
           {{ props.card ? cardName(props.card) : '—' }}
         </p>
-        <p class="viewer__hint">手牌 · 底牌是明牌，第三张由你幻想</p>
+        <p class="viewer__hint">手牌 · 底牌是明牌，第三张按规则自动补最优</p>
+        <p v-if="S.myBest" class="viewer__best">
+          按最优幻想：<b>{{ S.myBest.label }}</b>
+          <span>幻想牌 {{ cardName(S.myBest.fantasy) }}</span>
+        </p>
       </div>
     </div>
     <div class="viewer__foot">

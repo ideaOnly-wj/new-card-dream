@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { cardName, cups } from '../cards';
 import { REDUCE, Sound, haptic } from '../sound';
-import { S, act, askLeave, isMyTurn, playerById, setSound, toast } from '../store';
+import { S, act, askLeave, isMyTurn, playerById, setFast, setSound, toast } from '../store';
 import { Card } from '../types';
 import CardViewer from './CardViewer.vue';
 import PlayingCard from './PlayingCard.vue';
@@ -10,6 +10,27 @@ import ScratchRitual from './ScratchRitual.vue';
 import SwapLogOverlay from './SwapLogOverlay.vue';
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+let dealSkip: (() => void) | null = null;
+
+/** 发牌演出等待：快速模式减半，点击牌桌可立即推进当前一步 */
+function waitDeal(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    let timer = 0;
+    const finish = () => {
+      clearTimeout(timer);
+      if (dealSkip === finish) dealSkip = null;
+      resolve();
+    };
+    timer = window.setTimeout(finish, Math.max(40, ms * (S.fast ? 0.5 : 1)));
+    dealSkip = finish;
+  });
+}
+
+function skipDeal(): void {
+  dealSkip?.();
+}
+
 
 const tableEl = ref<HTMLElement | null>(null);
 const fxLayerEl = ref<HTMLElement | null>(null);
@@ -102,6 +123,46 @@ const seatMeta = (p: { drinks: number; passed: boolean; swapHandCount: number; s
   else if (p.passed) bits.push('已过');
   return bits.join(' · ');
 };
+
+const myDrinks = computed(() => playerById(S.playerId)?.drinks ?? 0);
+const myNight = computed(() => S.nightCups[S.playerId] ?? 0);
+
+/* 罚酒归因：谁的杯数涨了，就在座位上飘一下「+0.5 杯」 */
+const drinkPops = ref<Record<string, string>>({});
+const popTimers = new Map<string, number>();
+const prevDrinks = new Map<string, number>();
+
+function syncDrinks(force = false): void {
+  for (const p of S.players) {
+    const prev = prevDrinks.get(p.id);
+    prevDrinks.set(p.id, p.drinks);
+    if (force || prev === undefined || p.drinks <= prev) continue;
+    drinkPops.value = { ...drinkPops.value, [p.id]: `+${cups(p.drinks - prev)} 杯` };
+    clearTimeout(popTimers.get(p.id));
+    popTimers.set(
+      p.id,
+      window.setTimeout(() => {
+        const next = { ...drinkPops.value };
+        delete next[p.id];
+        drinkPops.value = next;
+      }, 1800)
+    );
+  }
+  for (const id of [...prevDrinks.keys()]) {
+    if (!S.players.some((p) => p.id === id)) prevDrinks.delete(id);
+  }
+}
+
+watch(
+  () => S.players.map((p) => `${p.id}:${p.drinks}`).join('|'),
+  () => syncDrinks(),
+  { flush: 'post' }
+);
+
+function toggleFast(): void {
+  setFast(!S.fast);
+  toast(S.fast ? '已开启快速演出' : '已恢复完整演出');
+}
 
 /* ---------- 行动 ---------- */
 function requestAct(type: 'pass' | 'swapHand' | 'swapCommunity'): void {
@@ -249,7 +310,8 @@ async function runDeal(): Promise<void> {
   }
 
   try {
-    await wait(220);
+    const sp = S.fast ? 0.5 : 1;
+    await waitDeal(220);
     const deckBox = boxOf(commCard);
     const deck = buildDeck(deckBox);
     deck.animate(
@@ -257,7 +319,7 @@ async function runDeal(): Promise<void> {
         { opacity: 0, transform: 'translateY(10px) scale(.86)' },
         { opacity: 1, transform: 'none' },
       ],
-      { duration: 260, easing: 'ease-out', fill: 'both' }
+      { duration: 260 * sp, easing: 'ease-out', fill: 'both' }
     );
     Sound.shuffle();
     await doneAnim(
@@ -269,7 +331,7 @@ async function runDeal(): Promise<void> {
           { transform: 'translateX(-2px) rotate(-1deg)' },
           { transform: 'none' },
         ],
-        { duration: 920, easing: 'ease-in-out' }
+        { duration: 920 * sp, easing: 'ease-in-out' }
       )
     );
 
@@ -284,7 +346,7 @@ async function runDeal(): Promise<void> {
       const target = idx === myIndex ? myCard : seatCards[idx];
       dealStage.value = `发牌中 · ${k}/${n}`;
 
-      const { ghost, anim } = flyGhost(deckBox, boxOf(target), 440, -8);
+      const { ghost, anim } = flyGhost(deckBox, boxOf(target), 440 * sp, -8);
       Sound.deal();
       await doneAnim(anim);
       ghost.remove();
@@ -294,13 +356,13 @@ async function runDeal(): Promise<void> {
       landingIds.value = [...landingIds.value, player.id];
       setTimeout(() => {
         landingIds.value = landingIds.value.filter((id) => id !== player.id);
-      }, 220);
+      }, 220 * sp);
       if (idx === myIndex) {
         sleeveIncoming.value = true;
-        setTimeout(() => (sleeveIncoming.value = false), 1000);
+        setTimeout(() => (sleeveIncoming.value = false), 1000 * sp);
       }
       haptic(6);
-      await wait(360 + (idx === myIndex ? 140 : 0));
+      await waitDeal(360 + (idx === myIndex ? 140 : 0));
     }
 
     // 底牌悬念：灯光收紧、牌堆轻抬，再慢慢翻开
@@ -312,9 +374,9 @@ async function runDeal(): Promise<void> {
         { transform: 'none' },
         { transform: 'translateY(-7px) scale(1.03)' },
       ],
-      { duration: 900, easing: 'ease-in-out', fill: 'both' }
+      { duration: 900 * sp, easing: 'ease-in-out', fill: 'both' }
     );
-    await wait(950);
+    await waitDeal(950);
 
     commHidden.value = false;
     commDealIn.value = true;
@@ -327,13 +389,13 @@ async function runDeal(): Promise<void> {
         { opacity: 1, transform: 'translateY(-7px) scale(1.03)' },
         { opacity: 0, transform: 'translateY(-22px) scale(1.08)' },
       ],
-      { duration: 280, easing: 'ease-out', fill: 'forwards' }
+      { duration: 280 * sp, easing: 'ease-out', fill: 'forwards' }
     ).finished.then(() => deck.remove()).catch(() => {});
-    await wait(560);
+    await waitDeal(560);
 
     // 全部落定后给座位一次轻微回弹
     landingIds.value = S.players.map((p) => p.id);
-    await wait(640);
+    await waitDeal(640);
   } finally {
     landingIds.value = [];
     sleeveIncoming.value = false;
@@ -413,6 +475,8 @@ watch(
       // 收到「收下」的广播：服务端已换牌并罚酒，这里只播反馈
       Sound.drink();
       haptic(18);
+      const who = playerById(S.currentPlayerId);
+      if (who && who.id !== S.playerId) toast(`${who.name} 换手牌 · +${cups(S.config.base)} 杯`);
     } else if (t === 'swapCommunity') runCommunitySwap();
   },
   { flush: 'post' }
@@ -504,6 +568,7 @@ function onBlur(): void {
 
 onMounted(() => {
   Sound.enabled = S.soundOn;
+  syncDrinks(true);
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('blur', onBlur);
   clock = window.setInterval(() => (now.value = Date.now()), 500);
@@ -520,6 +585,7 @@ onBeforeUnmount(() => {
   clearTimeout(holdTimer);
   clearTimeout(nudgeTimer);
   clearInterval(clock);
+  popTimers.forEach((t) => clearTimeout(t));
 });
 </script>
 
@@ -539,9 +605,23 @@ onBeforeUnmount(() => {
           ♪
         </button>
         <button type="button" class="soundbtn" aria-label="怎么玩" @click="S.rulesOpen = true">?</button>
+        <button
+          type="button"
+          class="soundbtn"
+          :class="{ 'is-off': !S.fast }"
+          :aria-pressed="S.fast"
+          aria-label="快速演出"
+          @click="toggleFast"
+        >
+          快
+        </button>
         <span><b>基数 {{ cups(S.config.base) }} 杯</b> · {{ playingCount }} 人</span>
       </span>
     </header>
+
+    <p v-if="!S.spectating" class="tabletop__hud">
+      你 · 本轮 <b>{{ cups(myDrinks) }}</b> 杯 · 今晚 <b>{{ cups(myNight) }}</b> 杯
+    </p>
 
     <button type="button" class="cornerbtn" @click="askLeave">离开</button>
     <button type="button" class="sidebtn" @click="logOpen = true">记录</button>
@@ -565,6 +645,7 @@ onBeforeUnmount(() => {
           <span class="seat__name">{{ p.name }}{{ p.id === S.playerId ? '（你）' : '' }}</span>
           <span class="seat__drink">{{ seatMeta(p) }}</span>
         </span>
+        <span v-if="drinkPops[p.id]" class="seat__pop">{{ drinkPops[p.id] }}</span>
         <PlayingCard
           size="seat"
           back
@@ -621,6 +702,7 @@ onBeforeUnmount(() => {
       <p class="turn" :class="{ 'is-me': isMyTurn() && !dealing && !busy }">
         {{ turnText }}<span v-if="turnLeft > 0 && !dealing" class="turn__timer"> · {{ turnLeft }}s 后自动过</span>
       </p>
+      <button v-if="dealing" type="button" class="skipbtn" @click="skipDeal">跳过发牌 ›</button>
       <p v-if="S.spectating" class="spectating">本局你只观战，下一局发牌时正常入座</p>
 
       <div v-if="confirmInfo" class="confirm">

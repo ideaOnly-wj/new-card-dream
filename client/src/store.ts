@@ -82,9 +82,22 @@ export const S = reactive({
 
   pending: null as null | 'swapHand' | 'swapCommunity',
   offeredCard: null as Card | null,
+  myBest: null as { label: string; fantasy: Card } | null,
   handUnseen: false,
   confirmLeave: false,
   rulesOpen: false,
+
+  /** 今晚累计杯数（按结算局号去重），记录本局开始前的累计 + 当前本轮 drinks 即为今晚总量 */
+  nightCups: {} as Record<string, number>,
+  nightRound: 0,
+
+  fast: (() => {
+    try {
+      return localStorage.getItem('card-dream-fast') === '1';
+    } catch {
+      return false;
+    }
+  })(),
 
   soundOn: (() => {
     try {
@@ -102,6 +115,16 @@ export function setSound(on: boolean): void {
   S.soundOn = on;
   try {
     localStorage.setItem('card-dream-sound', on ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 快速演出：发牌 / 开牌时长减半，跨刷新保持 */
+export function setFast(on: boolean): void {
+  S.fast = on;
+  try {
+    localStorage.setItem('card-dream-fast', on ? '1' : '0');
   } catch {
     /* ignore */
   }
@@ -143,6 +166,7 @@ function applyState(p: StatePayload): void {
   S.players = p.players;
   S.swapLog = p.swapLog;
   S.offeredCard = p.offeredCard;
+  S.myBest = p.myBest;
   S.lastReason = p.reason;
   S.lastCommunity = prevCommunity;
   S.lastAction = { seq: S.lastAction.seq + 1, type: p.reason, at: Date.now() };
@@ -215,6 +239,13 @@ socket.on('game:state', (p: StatePayload) => applyState(p));
 
 socket.on('game:result', (p: ResultPayload) => {
   S.result = p;
+  // 同一局会因加入/重连重复下发，按局号只累计一次
+  if (p.round !== S.nightRound) {
+    S.nightRound = p.round;
+    for (const row of p.rows) {
+      S.nightCups[row.playerId] = Math.round(((S.nightCups[row.playerId] ?? 0) + row.total) * 100) / 100;
+    }
+  }
   if (S.lastReason === 'resumed' || S.lastReason === 'joined') {
     // 重连/中途加入结算局，直接看结果，不重播开牌演出
     S.showdown = false;
@@ -317,6 +348,9 @@ function resetLocalRoom(): void {
   S.players = [];
   S.swapLog = [];
   S.offeredCard = null;
+  S.myBest = null;
+  S.nightCups = {};
+  S.nightRound = 0;
   S.community = null;
   S.myHand = null;
   S.spectating = false;

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Deck } from './engine/deck';
 import { evaluateHand, handTypeLabel } from './engine/hand';
 import { settle } from './engine/score';
-import { Card, EvaluatedHand, GameConfig } from './engine/types';
+import { Card, EvaluatedHand, GameConfig, HandType } from './engine/types';
 
 export type Phase = 'lobby' | 'playing' | 'result';
 export type ActionType = 'swapHand' | 'swapHandAccept' | 'swapCommunity' | 'pass';
@@ -49,6 +49,8 @@ export interface Room {
   pendingSwap: { playerId: string; card: Card } | null;
   /** 当前回合自动过牌的截止时间，由 server/index.ts 维护 */
   turnDeadline: number | null;
+  /** 第几局（发一次牌 +1），客户端用它累计今晚酒量，避免重复结算 */
+  round: number;
   createdAt: number;
   lastActivity: number;
 }
@@ -91,6 +93,8 @@ export interface StatePayload {
   swapLog: SwapEntry[];
   /** 仅发给抽牌本人：待收下的候选牌 */
   offeredCard: Card | null;
+  /** 本人的「手牌 + 底牌」按规则自动补出的最优幻想（只给本人看，用于看牌时明示） */
+  myBest: { label: string; fantasy: Card } | null;
   turnDeadline: number | null;
 }
 
@@ -124,6 +128,7 @@ export interface ResultPayload {
   dealerId: string;
   order: string[];
   rows: ResultRow[];
+  round: number;
 }
 
 export const DEFAULT_CONFIG: GameConfig = { base: 0.5, multipliers: [6] };
@@ -215,6 +220,7 @@ export function createRoom(
     swapLog: [],
     pendingSwap: null,
     turnDeadline: null,
+    round: 0,
     createdAt: Date.now(),
     lastActivity: Date.now(),
   };
@@ -344,6 +350,7 @@ function deal(room: Room): void {
   room.communityCard = room.deck.draw();
   room.currentPlayerId = room.players[(start + 1) % room.players.length].id;
   room.phase = 'playing';
+  room.round += 1;
   room.lastActivity = Date.now();
 }
 
@@ -370,6 +377,30 @@ export function startGame(room: Room, playerId: string): StartResult {
 export type ActionResult =
   | { ok: true; ended: boolean }
   | { ok: false; error: string };
+
+/** 机器人换手牌概率：牌越弱越愿意换，强牌只小额诈唬，避免整局全是过 */
+const BOT_SWAP_CHANCE: Record<HandType, number> = {
+  pair: 0.45,
+  straight: 0.3,
+  flush: 0.15,
+  straightFlush: 0.05,
+  trips: 0.05,
+};
+
+/**
+ * 机器人决策：只看自己的手牌和明底牌。
+ * 对子 9 以下 70%、对子 45%、顺子 30%、同花 15%、强牌 5% 诈唬；抽到候选牌就收下。
+ * roll 可注入，便于测试。
+ */
+export function botAction(room: Room, playerId: string, roll = Math.random()): ActionType {
+  if (room.pendingSwap?.playerId === playerId) return 'swapHandAccept';
+  const player = findPlayer(room, playerId);
+  if (!player?.isBot || !player.holeCard || !room.communityCard) return 'pass';
+  const hand = evaluateHand(player.holeCard, room.communityCard);
+  const chance =
+    hand.type === 'pair' && hand.ranks[0] <= 9 ? 0.7 : BOT_SWAP_CHANCE[hand.type];
+  return roll < chance ? 'swapHand' : 'pass';
+}
 
 export function applyAction(room: Room, playerId: string, rawType: unknown): ActionResult {
   const type = rawType as ActionType;
@@ -500,6 +531,7 @@ function computeResult(room: Room): ResultPayload {
     dealerId: room.dealerId ?? room.hostId,
     order: activePlayers(room).map((p) => p.id),
     rows,
+    round: room.round,
   };
 }
 
@@ -518,6 +550,10 @@ export function nextRound(room: Room, playerId: string): StartResult {
 
 export function buildState(room: Room, viewerId: string, reason: StateReason): StatePayload {
   const me = findPlayer(room, viewerId);
+  const mine =
+    me && !me.spectating && me.holeCard && room.communityCard
+      ? evaluateHand(me.holeCard, room.communityCard)
+      : null;
   return {
     roomId: room.id,
     reason,
@@ -546,6 +582,7 @@ export function buildState(room: Room, viewerId: string, reason: StateReason): S
       (e) => e.type === 'swapCommunity' || e.playerId === viewerId
     ),
     offeredCard: room.pendingSwap?.playerId === viewerId ? room.pendingSwap.card : null,
+    myBest: mine ? { label: handTypeLabel(mine), fantasy: mine.fantasy } : null,
     turnDeadline: room.turnDeadline,
   };
 }
