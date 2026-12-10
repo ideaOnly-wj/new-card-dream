@@ -457,7 +457,7 @@ function setCountdown(on: boolean): void {
 
         <div v-if="inviteOpen" class="overlay theme is-on" role="dialog" aria-modal="true" aria-label="邀请同桌">
           <div class="overlay__scrim" @click="inviteOpen = false"></div>
-          <div class="theme__panel lobby__invite">
+          <div class="theme__panel lobby__invitepanel">
             <button type="button" class="overlay__close" aria-label="关闭邀请" @click="inviteOpen = false">×</button>
             <p class="overlay__eyebrow">邀请同桌</p>
             <h2 class="theme__title">房间 {{ S.roomId }}</h2>

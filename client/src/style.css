@@ -721,12 +721,8 @@ body {
   font-size: 12px;
   color: #5a5a5a;
 }
-.lobby__invite .qr__url { margin: 10px 0 14px; }
-/* 矮屏时面板比屏幕高，底部按钮要能滚到 */
-.lobby__invite {
-  max-height: calc(100dvh - 40px);
-  overflow-y: auto;
-}
+.lobby__invitepanel .qr__url { margin: 10px 0 14px; }
+/* 矮屏时面板比屏幕高，底部按钮要能滚到（max-height/overflow 由 .theme__panel 统一处理） */
 
 /* ---------- 牌桌 ---------- */
 .screen--table {
@@ -2916,6 +2912,22 @@ body {
 .rules__list::-webkit-scrollbar { width: 4px; }
 .rules__list::-webkit-scrollbar-thumb { background: rgba(232, 193, 105, .4); border-radius: 2px; }
 .rules__panel > .btn { flex: none; }
+
+/* ---------- 居中式弹层面板（本局设置 / 邀请） ---------- */
+.overlay.theme { justify-content: center; padding: 20px; }
+.theme__panel {
+  position: relative;
+  z-index: 2;
+  width: min(94%, 380px);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 26px 20px 18px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 20px;
+  background: linear-gradient(180deg, var(--felt-panel), var(--felt-lo));
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .5);
+}
+.theme__title { margin: 6px 0 16px; font-size: 22px; color: var(--ink); }
 
 /* ---------- 桌布主题色块（个人设置里） ---------- */
 .theme__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
