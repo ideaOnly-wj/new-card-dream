@@ -188,6 +188,30 @@ body {
   to { opacity: 1; transform: none; }
 }
 
+/* ---------- 个人设置：全局固定入口 ---------- */
+.settingsfab {
+  position: absolute;
+  z-index: 9;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 12px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--gold);
+  background: rgba(255, 255, 255, .08);
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 50%;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+}
+.settingsfab:active { transform: scale(.94); }
+
 .eyebrow {
   margin: 0;
   font-size: 11px;
@@ -545,7 +569,8 @@ body {
   justify-content: space-between;
   font-size: 11.5px;
   color: var(--muted);
-  padding: 0 54px 0 2px;
+  /* 上面让出固定「设」按钮的位置，右侧不再被角落的「离开」占位 */
+  padding: calc(32px + env(safe-area-inset-top)) 2px 0;
 }
 .tabletop b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .tabletop__right { display: flex; align-items: center; gap: 10px; }
@@ -566,7 +591,6 @@ body {
   cursor: pointer;
 }
 .soundbtn.is-off { color: var(--muted); opacity: .75; }
-.soundbtn--cheer { font-size: 14px; background: rgba(232, 193, 105, .16); }
 .soundbtn.is-off::after {
   content: "";
   position: absolute;
@@ -581,24 +605,27 @@ body {
   align-items: center;
   gap: 2px 10px;
   margin: -6px 0 0;
-  padding-right: 54px;
+  padding: 0 2px;
   font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .tabletop__hud b { color: var(--gold); }
-.tabletop__mine { margin-left: auto; }
-.skipbtn {
-  align-self: flex-start;
-  padding: 5px 12px;
+/* 行内「跳过」：不额外占一行，免得底栏高度变化把牌桌座位顶得跳一下 */
+.turn__skip {
+  margin-left: 6px;
+  padding: 0;
   font-family: inherit;
   font-size: 11px;
+  line-height: inherit;
   color: var(--gold);
-  background: rgba(255, 255, 255, .06);
-  border: 1px solid rgba(232, 193, 105, .35);
-  border-radius: 999px;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
 }
+
 .leavebtn, .logbtn, .cornerbtn, .sidebtn {
   padding: 4px 9px;
   font-family: inherit;
@@ -800,6 +827,73 @@ body {
   18%, 70% { opacity: 1; transform: none; }
   100% { opacity: 0; transform: translateY(-4px); }
 }
+/* 气泡基样式：QQ 聊天气泡那种上亮下实的渐变 + 顶部高光 + 小尾巴，配色由玩家选的 .bubble--* 决定 */
+.bubble {
+  --bubble-bg: #e2b654;
+  --bubble-hi: #fdf0c4;
+  position: relative;
+  color: #2a1d05;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .45), rgba(255, 255, 255, 0) 52%),
+    linear-gradient(180deg, var(--bubble-hi), var(--bubble-bg));
+  border: 1px solid rgba(255, 255, 255, .45);
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .55);
+  animation: bubblePop .2s ease both;
+}
+.bubble--sky { --bubble-hi: #d8ecff; --bubble-bg: #4aa3ff; color: #06243d; }
+.bubble--sakura { --bubble-hi: #ffe1ea; --bubble-bg: #ff8fb3; color: #3d0b1c; }
+.bubble--mint { --bubble-hi: #d6f7e8; --bubble-bg: #3fcf8e; color: #04301f; }
+.bubble--grape { --bubble-hi: #e7dcff; --bubble-bg: #a58bff; color: #1d0f3d; }
+.bubble--lemon { --bubble-hi: #fff6c9; --bubble-bg: #ffd23f; color: #3a2b00; }
+.bubble--neon { --bubble-hi: #b8fdff; --bubble-bg: #2fd0e0; color: #04222a; }
+.bubble--ink { --bubble-hi: #6d7583; --bubble-bg: #3a3f4a; color: #eef2f8; border-color: rgba(255, 255, 255, .28); }
+/* 局内气泡：座位牌（含自己那张手牌）上方冒一条「这人刚干了什么」，几秒后自己消失。
+   没消失前又冒新的就往上层叠，栈底贴着卡片，最下面那条才带尾巴 */
+.bubble-stack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 13px);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+}
+/* 自己那条不跟着手牌，而是浮在整张黑色操作卡的左上角 */
+.bubble-stack--bar {
+  left: 12px;
+  right: auto;
+  bottom: calc(100% + 8px);
+  align-items: flex-start;
+}
+.seat__bubble {
+  max-width: 148px;
+  padding: 3px 9px;
+  font-size: 10px;
+  line-height: 1.35;
+  /* 一句话最长 40 字：够宽就换行，整句都得看得见，不省略 */
+  white-space: normal;
+  word-break: break-word;
+  text-align: left;
+}
+/* 小尾巴：只在最靠近卡片的那条上，颜色跟着渐变底色走 */
+.bubble-stack > .seat__bubble:last-child::after,
+.profile__preview::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin: -1px 0 0 -4px;
+  border: 4px solid transparent;
+  border-top-color: var(--bubble-bg);
+}
+@keyframes bubblePop {
+  from { opacity: 0; transform: translateY(3px) scale(.94); }
+  to { opacity: 1; transform: none; }
+}
 .seat__badge {
   position: absolute;
   top: -7px;
@@ -817,12 +911,6 @@ body {
   background: rgba(232, 193, 105, .14);
   color: var(--gold);
   border: 1px solid rgba(232, 193, 105, .5);
-}
-.seat__badge--me {
-  background: var(--gold);
-  color: #2a1d05;
-  border-color: var(--gold);
-  font-weight: 800;
 }
 
 .table-center {
@@ -903,6 +991,7 @@ body {
   background: rgba(var(--wash-rgb), .72);
   border: 1px solid rgba(255, 255, 255, .07);
   backdrop-filter: blur(10px);
+  transition: background .25s ease, border-color .25s ease;
 }
 
 .turn { margin: 0; font-size: 12px; color: var(--muted); }
@@ -964,12 +1053,21 @@ body {
 
 /* ---------- 手牌：隐私牌套 ---------- */
 .handzone {
+  position: relative;
+  flex: none;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 5px;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-touch-callout: none;
+}
+.handzone__hint {
+  font-size: 9px;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--muted);
 }
 .sleeve {
   position: relative;
@@ -1095,33 +1193,138 @@ body {
   background: rgba(232, 193, 105, .92);
   border-radius: 3px;
 }
-.handzone__meta {
-  flex: 1;
-  min-width: 0;
+/* 最下面这一块就是「自己」：座位信息 + 手牌 + 操作 */
+.me {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 10.5px;
-  line-height: 1.5;
-  color: var(--muted);
-}
-.handzone__meta b { font-size: 12.5px; color: var(--ink); }
-.handzone__privacy {
-  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-top: 1px;
-  font-size: 9.5px;
-  color: rgba(var(--muted-rgb), .82);
+  gap: 8px;
+  min-width: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, .07);
 }
-.handzone__privacy i {
-  width: 5px;
-  height: 5px;
+/* 轮到自己：整张底部操作卡和牌桌上的座位一样亮起来 */
+.actionbar.is-turn {
+  background: rgba(232, 193, 105, .14);
+  backdrop-filter: none;
+  border-color: rgba(232, 193, 105, .55);
+  box-shadow: 0 0 0 1px rgba(232, 193, 105, .22), 0 8px 20px rgba(0, 0, 0, .26);
+  animation: seatBreath 2.6s ease-in-out infinite;
+}
+.actionbar.is-turn .seat__order {
+  color: #2a1d05;
+  background: var(--gold);
+  border-color: var(--gold);
+}
+.actionbar.is-turn .seat__avatar {
+  background: linear-gradient(160deg, #e8c169, #c29439);
+  color: #2a1d05;
+}
+/* 自己这座也保留 +杯 飘字，改成行内胶囊 */
+.me .seat__pop { position: static; }
+/* 点头像改昵称和气泡：右下角一个小铅笔，不然没人知道能点 */
+.me__avatar {
+  position: relative;
+  padding: 0;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+.me__avatar::after {
+  content: "✎";
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 12px;
+  height: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 8px;
+  line-height: 1;
+  color: #2a1d05;
+  background: var(--gold);
   border-radius: 50%;
-  background: #7fd6a8;
-  box-shadow: 0 0 6px rgba(127, 214, 168, .9);
 }
-.buttons { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 8px; }
+.me.has-drink .seat__drink { color: #ffb4a2; }
+.me__who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.me .seat__name { color: var(--gold); }
+/* 气泡已经挪到整张卡片上方，这里不用再留空档 */
+.controls { display: flex; align-items: center; gap: 10px; }
+/* 群聊输入条：QQ 群那样贴在最底下，左边记录、右边字数 */
+.chatbar { display: flex; align-items: center; gap: 8px; }
+.chatbar__log {
+  flex: none;
+  padding: 6px 8px;
+  font-family: inherit;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--muted);
+  background: rgba(255, 255, 255, .06);
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.chatbar__field { position: relative; flex: 1; min-width: 0; display: flex; }
+.chatbar input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 44px 8px 12px;
+  font-family: inherit;
+  /* 16px：iOS 聚焦小于 16px 的输入框会整页放大 */
+  font-size: 16px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, .07);
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 999px;
+  outline: none;
+}
+.chatbar input::placeholder { color: var(--muted); font-size: 13px; }
+.chatbar input:focus { border-color: var(--gold); }
+.chatbar__count {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.chatbar__send {
+  flex: none;
+  padding: 9px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  color: #2a1d05;
+  background: var(--gold);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.chatbar__send:disabled { color: var(--muted); background: rgba(255, 255, 255, .08); cursor: default; }
+/* 快捷短语：一排横滑的小胶囊，点一下就发出去 */
+.quickphrases {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.quickphrases::-webkit-scrollbar { display: none; }
+.quickphrase {
+  flex: none;
+  padding: 5px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--ink);
+  background: rgba(255, 255, 255, .08);
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.quickphrase:active { border-color: var(--gold); }
+.buttons { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 8px; flex: 1; min-width: 0; }
 .act {
   font-family: inherit;
   min-height: 58px;
@@ -2316,6 +2519,37 @@ body {
   padding: 10px 20px calc(18px + env(safe-area-inset-bottom));
 }
 
+/* 群聊记录：沿用换牌记录的右侧抽屉，消息按 QQ 群那样左右分开 */
+.chatlog__body { display: flex; flex-direction: column; gap: 10px; }
+.chatlog__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.chatlog__list li { display: flex; align-items: flex-start; gap: 8px; }
+.chatlog__list li.is-me { flex-direction: row-reverse; }
+.chatlog__avatar {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  background: rgba(255, 255, 255, .08);
+  border-radius: 50%;
+}
+.chatlog__main { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; max-width: 76%; min-width: 0; }
+.chatlog__list li.is-me .chatlog__main { align-items: flex-end; }
+.chatlog__meta { display: flex; gap: 6px; font-size: 10px; color: var(--muted); }
+.chatlog__meta b { color: var(--ink); font-weight: 600; }
+.chatlog__meta i { font-style: normal; font-variant-numeric: tabular-nums; }
+.chatlog__text {
+  padding: 7px 11px;
+  font-size: 13px;
+  line-height: 1.45;
+  border-radius: 12px;
+  word-break: break-word;
+  /* 底色/字色由说话人自己挑的 .bubble--* 决定；历史一次几十条，不再逐条弹 */
+  animation: none;
+}
+
+
 /* 离开前二次确认 */
 .leaveconfirm { justify-content: center; }
 .leaveconfirm__card {
@@ -2482,6 +2716,92 @@ body {
   border-color: rgba(232, 193, 105, .45);
   box-shadow: 0 4px 12px rgba(0, 0, 0, .35);
 }
+
+/* ---------- 昵称与气泡弹层 ---------- */
+.overlay.profile { justify-content: center; padding: 20px; }
+.profile__panel {
+  position: relative;
+  z-index: 2;
+  width: min(94%, 380px);
+  padding: 26px 20px 18px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 20px;
+  background: linear-gradient(180deg, var(--felt-panel), var(--felt-lo));
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .5);
+  /* 小屏或键盘顶起来时面板自己滚，保存按钮始终能点到 */
+  max-height: 100%;
+  overflow-y: auto;
+}
+.profile__title { margin: 4px 0 12px; font-size: 22px; color: var(--ink); }
+.profile__field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.profile__field input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, .07);
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 10px;
+  outline: none;
+}
+.profile__field input:focus { border-color: var(--gold); }
+.profile__label { margin: 10px 0 6px; font-size: 12px; color: var(--muted); }
+.profile__grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.profile__item {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 7px 6px;
+  font-family: inherit;
+  color: var(--muted);
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.profile__item.is-on {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: rgba(232, 193, 105, .1);
+}
+.profile__preview {
+  max-width: 100%;
+  padding: 3px 9px;
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: nowrap;
+  animation: none;
+}
+.profile__name { font-size: 11px; }
+/* 音效 / 快速演出：点了立刻生效，和上面的昵称气泡（要按保存）分开 */
+.profile__prefs { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.profile__pref {
+  padding: 9px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.profile__pref b { margin-left: 4px; color: var(--ink); }
+.profile__pref.is-on {
+  color: var(--gold);
+  border-color: rgba(232, 193, 105, .65);
+  background: rgba(232, 193, 105, .1);
+}
+.profile__pref.is-on b { color: var(--gold); }
+.profile__hint { margin: 10px 0; font-size: 11px; color: var(--muted); text-align: center; }
 
 /* 横屏兜底：浏览器不允许锁方向，横屏直接盖住不可操作的牌桌。
    加 min-width 是为了排除竖屏弹键盘：键盘只把高度压下去，orientation 会误判成横屏 */

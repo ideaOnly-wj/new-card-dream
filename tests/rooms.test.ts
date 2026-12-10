@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { evaluateHand, handTypeLabel } from '../server/engine/hand';
 import {
   addBot,
+  addChat,
   applyAction,
   botAction,
   buildState,
+  CHAT_MAX,
   createRoom,
   findPlayer,
   findRoom,
@@ -19,6 +21,7 @@ import {
   resolveSeatSwap,
   setConfig,
   startGame,
+  updateProfile,
 } from '../server/rooms';
 
 function add(roomId: string, name: string) {
@@ -504,6 +507,28 @@ describe('同桌重名', () => {
   });
 });
 
+describe('昵称与气泡', () => {
+  it('改昵称会去重，气泡 id 只留小写字母；改完所有人看到同一份', () => {
+    const { room, player: host } = createRoom('小明');
+    const b = add(room.id, '小红');
+
+    expect(updateProfile(room, host.id, { name: '小红', bubble: 'neon' }).ok).toBe(true);
+    expect(findPlayer(room, host.id)?.name).toBe('小红·2');
+    const row = buildState(room, b.id, 'joined').players.find((p) => p.id === host.id);
+    expect(row?.name).toBe('小红·2');
+    expect(row?.bubble).toBe('neon');
+
+    // 非法样式只保留字母，空字符串则保持原样
+    updateProfile(room, host.id, { bubble: 'a<script>' });
+    expect(findPlayer(room, host.id)?.bubble).toBe('ascript');
+    updateProfile(room, host.id, { bubble: '#$%' });
+    expect(findPlayer(room, host.id)?.bubble).toBe('ascript');
+
+    // 没改过的人仍是默认金色
+    expect(buildState(room, b.id, 'joined').players.find((p) => p.id === b.id)?.bubble).toBe('gold');
+  });
+});
+
 describe('房主设置', () => {
   it('可开启倒计时，旧客户端不传时默认关闭', () => {
     const { room, player: host } = createRoom('A', undefined);
@@ -584,5 +609,44 @@ describe('机器人决策与局号', () => {
     expect(backToLobby(room, host.id).ok).toBe(true);
     expect(startGame(room, host.id).ok).toBe(true);
     expect(room.round).toBe(2);
+  });
+});
+
+describe('群聊', () => {
+  it('空格不发，超长截断，连续空白压成一个', () => {
+    const { room, player } = createRoom('A');
+
+    expect(addChat(room, player.id, '   ')).toBeNull();
+    expect(addChat(room, player.id, '\n\n')).toBeNull();
+    expect(room.chat).toHaveLength(0);
+
+    const long = addChat(room, player.id, 'x'.repeat(CHAT_MAX + 20))!;
+    expect(long.text).toHaveLength(CHAT_MAX);
+
+    const gap = addChat(room, player.id, ' 我  先 过 ')!;
+    expect(gap.text).toBe('我 先 过');
+    expect(gap.name).toBe(player.name);
+    expect(room.chat.map((m) => m.id)).toEqual([1, 2]);
+  });
+
+  it('记录只留最近 50 条，改名后新消息用新名字', () => {
+    const { room, player } = createRoom('A');
+    for (let i = 0; i < 55; i += 1) addChat(room, player.id, `第 ${i} 句`);
+    expect(room.chat).toHaveLength(50);
+    expect(room.chat[49].text).toBe('第 54 句');
+
+    updateProfile(room, player.id, { name: '新名字' });
+    expect(addChat(room, player.id, '换名后')!.name).toBe('新名字');
+
+    // 气泡跟着说话人走：聊天记录按这条上色
+    expect(room.chat[0].bubble).toBe('gold');
+    updateProfile(room, player.id, { bubble: 'sky' });
+    expect(addChat(room, player.id, '换气泡')!.bubble).toBe('sky');
+  });
+
+  it('不在房间的人发不了', () => {
+    const { room } = createRoom('A');
+    expect(addChat(room, 'nobody', 'hi')).toBeNull();
+    expect(room.chat).toHaveLength(0);
   });
 });

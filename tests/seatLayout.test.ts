@@ -21,6 +21,14 @@ describe('seatLayout', () => {
     expect(num(seatLayout(0, 1, 0, felt).width)).toBe(124);
   });
 
+  it('指定尺寸时不论几人，卡片都是 8 人桌的大小', () => {
+    for (let n = 2; n <= 8; n += 1) {
+      for (let i = 0; i < n; i += 1) {
+        expect(seatLayout(i, n, 0, felt, 124, 8).width).toBe(seatLayout(i, 8, 0, felt).width);
+      }
+    }
+  });
+
   it('座位层级不给负数，否则上半圈的按钮点不到', () => {
     for (let n = 2; n <= 8; n += 1) {
       for (let i = 0; i < n; i += 1) {

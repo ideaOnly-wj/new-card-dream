@@ -34,6 +34,8 @@ export interface ServerPlayer {
   spectating: boolean;
   /** 座位号 1-8，入座时定下，有人离席也不重排；只有大厅换座才交换 */
   seat: number;
+  /** 个性化气泡样式 id；样式表在客户端，服务端只存这个字符串 */
+  bubble: string;
 }
 
 export interface Room {
@@ -48,6 +50,9 @@ export interface Room {
   currentPlayerId: string | null;
   passStreak: number;
   swapLog: SwapEntry[];
+  /** 群聊记录，只留最近 CHAT_KEEP 条 */
+  chat: ChatMsg[];
+  chatSeq: number;
   /** 已抽出、等待本人收下或放弃的候选手牌 */
   pendingSwap: { playerId: string; card: Card } | null;
   /** 非房主发起的换座申请，等房主批准；批准后交换两人座次 */
@@ -70,6 +75,7 @@ export interface PlayerView {
   drinks: number;
   isBot: boolean;
   spectating: boolean;
+  bubble: string;
 }
 
 /** 换牌记录：底牌全场可见，手牌只发给本人 */
@@ -79,6 +85,22 @@ export interface SwapEntry {
   type: 'swapHand' | 'swapCommunity';
   before: Card;
   after: Card;
+}
+
+/** 单条群聊最多多少字；客户端输入框也用这个上限 */
+export const CHAT_MAX = 40;
+/** 房间里只留最近这么多条给「聊天记录」翻 */
+const CHAT_KEEP = 50;
+
+/** 群聊消息：只存在内存里，房间一销毁就没了 */
+export interface ChatMsg {
+  id: number;
+  playerId: string;
+  name: string;
+  /** 说话人当时的气泡样式 id，聊天记录里按它上色 */
+  bubble: string;
+  text: string;
+  ts: number;
 }
 
 export interface StatePayload {
@@ -211,6 +233,7 @@ function newPlayer(name: string, isBot = false): ServerPlayer {
     isBot,
     spectating: false,
     seat: 0,
+    bubble: 'gold',
   };
 }
 
@@ -259,6 +282,8 @@ export function createRoom(
     currentPlayerId: null,
     passStreak: 0,
     swapLog: [],
+    chat: [],
+    chatSeq: 0,
     pendingSwap: null,
     pendingSeat: null,
     turnDeadline: null,
@@ -476,6 +501,37 @@ export function setConfig(room: Room, playerId: string, rawConfig: unknown): Sta
   room.config = sanitizeConfig(rawConfig);
   room.lastActivity = Date.now();
   return { ok: true };
+}
+
+/** 改昵称 / 换气泡：昵称仍走重名去重，气泡只存 id，不认识的一律保留原样 */
+export function updateProfile(room: Room, playerId: string, raw: { name?: unknown; bubble?: unknown } = {}): StartResult {
+  const player = findPlayer(room, playerId);
+  if (!player) return { ok: false, error: '玩家不在房间' };
+  if (raw.name !== undefined) {
+    const name = sanitizeName(raw.name);
+    if (name !== player.name) player.name = uniqueName(room, name);
+  }
+  if (raw.bubble !== undefined) {
+    const bubble = String(raw.bubble).replace(/[^a-z]/g, '').slice(0, 12);
+    if (bubble) player.bubble = bubble;
+  }
+  room.lastActivity = Date.now();
+  return { ok: true };
+}
+
+/** 群聊发一句：前端限制了字数，服务端再截一次，空消息直接丢掉 */
+export function addChat(room: Room, playerId: string, rawText: unknown): ChatMsg | null {
+  const player = findPlayer(room, playerId);
+  if (!player) return null;
+  // 换行/连续空格压成一个，免得气泡和历史里出现一条空行
+  const text = String(rawText ?? '').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
+  if (!text) return null;
+  room.chatSeq += 1;
+  const msg: ChatMsg = { id: room.chatSeq, playerId, name: player.name, bubble: player.bubble, text, ts: Date.now() };
+  room.chat.push(msg);
+  if (room.chat.length > CHAT_KEEP) room.chat.splice(0, room.chat.length - CHAT_KEEP);
+  room.lastActivity = Date.now();
+  return msg;
 }
 
 export function startGame(room: Room, playerId: string): StartResult {
@@ -716,6 +772,7 @@ export function buildState(room: Room, viewerId: string, reason: StateReason): S
       isBot: p.isBot,
       spectating: p.spectating,
       seat: p.seat,
+      bubble: p.bubble,
     })),
     swapLog: room.swapLog.filter(
       (e) => e.type === 'swapCommunity' || e.playerId === viewerId

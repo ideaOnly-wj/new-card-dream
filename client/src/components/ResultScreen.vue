@@ -84,13 +84,13 @@ function breakdown(r: ResultRow): string {
     </header>
 
     <div v-if="!detailOpen" ref="feltEl" class="table-felt result__felt">
-      <ul class="seats">
+      <ul class="seats seats--tight">
         <li
           v-for="(r, i) in seatRows"
           :key="r.playerId"
           class="seat seat--result"
           :class="{ 'is-me': r.playerId === S.playerId, 'is-min': r.isMin }"
-          :style="seatStyle(i, seatRows.length, meIndex)"
+          :style="seatStyle(i, seatRows.length, meIndex, 8)"
         >
           <span class="seat__main">
             <span class="seat__order">{{ r.seat }}</span>

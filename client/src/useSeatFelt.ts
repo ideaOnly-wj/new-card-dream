@@ -17,8 +17,8 @@ export function useSeatFelt(felt: Ref<HTMLElement | null>) {
 
   onBeforeUnmount(() => ro?.disconnect());
 
-  const seatStyle = (i: number, total: number, meIndex: number) =>
-    seatLayout(i, total, meIndex, feltWidth.value || 358);
+  const seatStyle = (i: number, total: number, meIndex: number, sizeTotal?: number) =>
+    seatLayout(i, total, meIndex, feltWidth.value || 358, 124, sizeTotal);
 
   return { seatStyle };
 }

@@ -34,6 +34,8 @@ export interface PlayerRow {
   spectating: boolean;
   /** 座位号 1-8，入座时定下，只有大厅换座才会变 */
   seat: number;
+  /** 个性化气泡样式 id，样式表见 bubbles.ts；不认识的 id 回退成默认金色 */
+  bubble: string;
 }
 
 /** 底牌记录全场可见，手牌记录只发给本人 */
@@ -43,6 +45,17 @@ export interface SwapEntry {
   type: 'swapHand' | 'swapCommunity';
   before: Card;
   after: Card;
+}
+
+/** 群聊消息，服务端内存里只留最近 50 条 */
+export interface ChatMsg {
+  id: number;
+  playerId: string;
+  name: string;
+  /** 说话人当时的气泡样式 id，样式表见 bubbles.ts */
+  bubble: string;
+  text: string;
+  ts: number;
 }
 
 export interface StatePayload {

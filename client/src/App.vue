@@ -2,6 +2,7 @@
 import EntryScreen from './components/EntryScreen.vue';
 import LeaveConfirm from './components/LeaveConfirm.vue';
 import LobbyScreen from './components/LobbyScreen.vue';
+import ProfileSheet from './components/ProfileSheet.vue';
 import ResultScreen from './components/ResultScreen.vue';
 import RulesSheet from './components/RulesSheet.vue';
 import ShowdownOverlay from './components/ShowdownOverlay.vue';
@@ -12,6 +13,9 @@ import { finishShowdown, S } from './store';
 
 <template>
   <div class="app">
+    <!-- 个人设置：所有页面共用的固定入口 -->
+    <button type="button" class="settingsfab" aria-label="个人设置" @click="S.profileOpen = true">设</button>
+
     <EntryScreen v-if="S.screen === 'entry'" />
     <LobbyScreen v-else-if="S.screen === 'lobby'" />
     <TableScreen v-else-if="S.screen === 'table'" />
@@ -20,6 +24,7 @@ import { finishShowdown, S } from './store';
     <ShowdownOverlay v-if="S.showdown && S.result" :result="S.result" @done="finishShowdown" />
     <RulesSheet v-if="S.rulesOpen" @close="S.rulesOpen = false" />
     <ThemeSheet v-if="S.themeOpen" @close="S.themeOpen = false" />
+    <ProfileSheet v-if="S.profileOpen" @close="S.profileOpen = false" />
     <LeaveConfirm v-if="S.confirmLeave" @cancel="S.confirmLeave = false" />
 
     <div class="conn" :class="{ 'is-on': S.reconnecting }">重连中…</div>

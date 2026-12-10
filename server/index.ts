@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import {
   addBot,
   applyAction,
+  addChat,
   botAction,
   buildState,
   createRoom,
@@ -25,6 +26,7 @@ import {
   setConfig,
   startGame,
   sweepRooms,
+  updateProfile,
   StateReason,
   Room,
 } from './rooms';
@@ -282,6 +284,21 @@ io.on('connection', (socket) => {
     broadcastState(room, 'joined');
   });
 
+  // 昵称与个性化气泡：存在玩家身上，只广播这一条，不走整桌状态（避免重置回合倒计时）
+  socket.on('room:profile', (payload = {}) => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = updateProfile(room, data.playerId, payload);
+    if (!res.ok) return fail(socket.id, res.error);
+    const player = findPlayer(room, data.playerId);
+    if (!player) return;
+    io.to(`room:${room.id}`).emit('room:profile', {
+      playerId: player.id,
+      name: player.name,
+      bubble: player.bubble,
+    });
+  });
+
   socket.on('room:seatRequest', ({ targetId } = {}) => {
     const room = data.roomId ? findRoom(data.roomId) : undefined;
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
@@ -358,7 +375,20 @@ io.on('connection', (socket) => {
     const room = data.roomId ? findRoom(data.roomId) : undefined;
     const player = room && data.playerId ? findPlayer(room, data.playerId) : undefined;
     if (!room || !player) return;
-    io.to(`room:${room.id}`).emit('room:cheer', { name: player.name });
+    io.to(`room:${room.id}`).emit('room:cheer', { name: player.name, playerId: player.id });
+  });
+
+  // 群聊：广播新消息；历史单独按需取，不塞进 game:state 每次重发
+  socket.on('room:chat', (p: { text?: unknown } = {}) => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const msg = addChat(room, data.playerId, p && p.text);
+    if (msg) io.to(`room:${room.id}`).emit('room:chat', msg);
+  });
+
+  socket.on('chat:history', (cb?: (list: unknown) => void) => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (typeof cb === 'function') cb(room ? room.chat : []);
   });
 
   socket.on('disconnect', () => {

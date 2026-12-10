@@ -1,6 +1,6 @@
 import { reactive } from 'vue';
 import { io } from 'socket.io-client';
-import { Card, GameConfig, Phase, PlayerRow, ResultPayload, StatePayload, SwapEntry } from './types';
+import { Card, ChatMsg, GameConfig, Phase, PlayerRow, ResultPayload, StatePayload, SwapEntry } from './types';
 
 export type Screen = 'entry' | 'lobby' | 'table' | 'result';
 export type ActionType = 'swapHand' | 'swapHandAccept' | 'swapCommunity' | 'pass';
@@ -108,12 +108,18 @@ export const S = reactive({
 
   canStart: false,
   swapLog: [] as SwapEntry[],
+  /** 群聊：最近 50 条，进牌桌时按需拉一次历史 */
+  chat: [] as ChatMsg[],
+  /** 最新一条群聊：seq 递增触发说话人头顶的气泡 */
+  lastChat: { id: '', text: '', seq: 0 },
   seatRequest: null as { fromId: string; toId: string } | null,
   qrDataUrl: '',
   joinUrl: '',
 
   lastReason: '',
   lastAction: { seq: 0, type: '', at: 0 },
+  /** 最近一次「敬一杯」：seq 递增触发牌桌气泡 */
+  lastCheer: { id: '', seq: 0 },
 
   result: null as ResultPayload | null,
   showdown: false,
@@ -124,6 +130,7 @@ export const S = reactive({
   handUnseen: false,
   confirmLeave: false,
   rulesOpen: false,
+  profileOpen: false,
 
   /** 今晚累计杯数（按结算局号去重），记录本局开始前的累计 + 当前本轮 drinks 即为今晚总量 */
   nightCups: {} as Record<string, number>,
@@ -163,16 +170,6 @@ export function setSound(on: boolean): void {
   S.soundOn = on;
   try {
     localStorage.setItem('card-dream-sound', on ? '1' : '0');
-  } catch {
-    /* ignore */
-  }
-}
-
-/** 快速演出：发牌 / 开牌时长减半，跨刷新保持 */
-export function setFast(on: boolean): void {
-  S.fast = on;
-  try {
-    localStorage.setItem('card-dream-fast', on ? '1' : '0');
   } catch {
     /* ignore */
   }
@@ -329,9 +326,26 @@ socket.on('room:error', (p: { message: string }) => {
   }
 });
 
-/** 社交：敬一杯只是广播一句 toast，不进房间状态 */
-socket.on('room:cheer', (p: { name: string }) => {
+/** 社交：敬一杯除了 toast，还在自己座位上冒个气泡 */
+socket.on('room:cheer', (p: { name: string; playerId: string }) => {
+  S.lastCheer = { id: p.playerId, seq: S.lastCheer.seq + 1 };
   toast(`${p.name} 敬大家一杯 🍻`);
+});
+
+/** 群聊：存一份给记录面板，同时让说话的人头顶冒一句 */
+socket.on('room:chat', (p: ChatMsg) => {
+  S.chat = [...S.chat, p].slice(-50);
+  S.lastChat = { id: p.playerId, text: p.text, seq: S.lastChat.seq + 1 };
+});
+
+/** 有人改了昵称或气泡：就地更新那一行，不重发整桌状态 */
+socket.on('room:profile', (p: { playerId: string; name: string; bubble: string }) => {
+  const row = S.players.find((x) => x.id === p.playerId);
+  if (row) {
+    row.name = p.name;
+    row.bubble = p.bubble;
+  }
+  if (p.playerId === S.playerId) S.name = p.name;
 });
 
 // 被房主移出房间：本地清干净，回进房页
@@ -412,6 +426,34 @@ export function cheer(): void {
   socket.emit('room:cheer');
 }
 
+/** 单条群聊字数上限，与 server/rooms.ts 的 CHAT_MAX 保持一致 */
+export const CHAT_MAX = 40;
+
+export function sendChat(text: string): void {
+  socket.emit('room:chat', { text });
+}
+
+/** 打开记录面板时拉一次历史；平时靠 room:chat 增量追加，不占 game:state */
+export function loadChat(): void {
+  socket.emit('chat:history', (list: ChatMsg[]) => {
+    S.chat = Array.isArray(list) ? list : [];
+  });
+}
+
+/** 改昵称 + 个性化气泡：名字存本地，气泡跟着玩家走，同桌都能看到 */
+export function saveProfile(name: string, bubble: string): void {
+  S.name = name;
+  // 会话里也存一份，刷新后进房页的昵称不会回退成旧名字
+  if (S.roomId && S.playerId) writeSession({ roomId: S.roomId, playerId: S.playerId, name });
+  try {
+    localStorage.setItem('card-dream-name', name);
+  } catch {
+    /* ignore */
+  }
+  // 还没进房（进房页改昵称）时服务端没有座位，发了只会收到报错
+  if (S.roomId && S.playerId) socket.emit('room:profile', { name, bubble });
+}
+
 /** 结算页直接发下一局（发牌者顺延为上局最小者） */
 export function nextRound(): void {
   socket.emit('game:next');
@@ -442,6 +484,7 @@ function resetLocalRoom(): void {
   S.playerId = '';
   S.players = [];
   S.swapLog = [];
+  S.chat = [];
   S.seatRequest = null;
   S.offeredCard = null;
   S.myBest = null;

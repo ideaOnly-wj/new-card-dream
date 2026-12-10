@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import PlayingCard from './PlayingCard.vue';
 import { createRoom, joinRoom, S, THEME_LABEL, toast } from '../store';
 import { Card } from '../types';
@@ -9,6 +9,12 @@ const room = ref('');
 const busy = ref(false);
 const fromInvite = ref(false);
 const nameEl = ref<HTMLInputElement | null>(null);
+
+/** 在个人设置里改了昵称，进房页的输入框跟着更新 */
+watch(
+  () => S.name,
+  (v) => (name.value = v || name.value)
+);
 
 onMounted(() => {
   const q = new URLSearchParams(location.search).get('r');

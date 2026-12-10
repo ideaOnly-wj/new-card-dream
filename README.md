@@ -66,6 +66,7 @@ HOST=0.0.0.0 PORT=3000 npm start
 | `room:leave` | C→S | `{}`（退出座位，房主/发牌人顺延） |
 | `room:bot` | C→S | `{}`（房主在大厅加一个机器人） |
 | `room:kick` | C→S | `{ targetId? }`（房主移出某人；不带 `targetId` 是减一个机器人） |
+| `room:profile` | C→S | `{ name?, bubble? }`（改昵称 / 气泡样式，随后广播给整桌） |
 | `room:config` | C→S | `{ base, multipliers }`（房主，仅开局前） |
 | `room:seatRequest` | C→S | `{ targetId }`（仅大厅：房主直接换座，其他人提交申请） |
 | `room:seatResolve` | C→S | `{ approve }`（房主同意/拒绝换座申请） |
@@ -76,6 +77,7 @@ HOST=0.0.0.0 PORT=3000 npm start
 | `game:state` | S→C | 房间公开状态 + 本人手牌 + 待收下的候选牌 + 换牌记录（底牌全场可见、手牌/候选牌仅本人，按玩家分别下发） |
 | `game:result` | S→C | 每人手牌 / 底牌 / 幻想牌 / 牌型 / 喝酒量 |
 | `room:kicked` | S→C | `{ message }`（被房主移出，客户端回进房页） |
+| `room:profile` | S→C | `{ playerId, name, bubble }`（某人的昵称/气泡改了，各端就地更新那一行） |
 
 ## 测试
 
