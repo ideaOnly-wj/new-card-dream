@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import PlayingCard from './PlayingCard.vue';
 import ScanSheet from './ScanSheet.vue';
 import { readRoom } from '../roomCode';
-import { createRoom, joinRoom, randomNickname, S, THEME_LABEL, toast } from '../store';
+import { createRoom, joinRoom, randomNickname, S, toast } from '../store';
 import { Card } from '../types';
 
 const name = ref(S.name || '阿伟');
@@ -192,14 +192,6 @@ const ctaLabel = computed(() => {
 
       <div class="entry__tools">
         <button type="button" class="rulesbtn" @click="S.rulesOpen = true">规则与牌型 ›</button>
-        <button
-          type="button"
-          class="rulesbtn"
-          :aria-label="`选择主题，当前${THEME_LABEL[S.theme]}`"
-          @click="S.themeOpen = true"
-        >
-          主题 · {{ THEME_LABEL[S.theme] }}
-        </button>
       </div>
     </div>
 

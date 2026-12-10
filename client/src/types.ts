@@ -27,6 +27,8 @@ export interface PlayerRow {
   name: string;
   connected: boolean;
   passed: boolean;
+  /** 是否看过当前手牌：全场可见 */
+  looked: boolean;
   swapHandCount: number;
   swapCommunityCount: number;
   drinks: number;

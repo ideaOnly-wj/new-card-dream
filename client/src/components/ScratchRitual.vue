@@ -3,10 +3,11 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { cardName } from '../cards';
 import { Card } from '../types';
 import { Sound, haptic } from '../sound';
+import { S } from '../store';
 import PlayingCard from './PlayingCard.vue';
 
-const props = defineProps<{ card: Card }>();
-const emit = defineEmits<{ (e: 'close'): void }>();
+const props = defineProps<{ card: Card; pending?: boolean }>();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'reveal'): void }>();
 
 const on = ref(false);
 const p = ref(0);
@@ -29,6 +30,9 @@ onMounted(() => {
 // 从上往下搓到三成即触发，随后自动全部翻开
 const REVEAL_AT = 0.3;
 
+/** 罚酒份数跟着房间设置走，别在仪式页里写死 1 份 */
+const units = computed(() => S.config.swapHandUnits);
+
 const cue = computed(() => {
   if (done.value) return '已翻开';
   if (p.value > REVEAL_AT * 0.75) return '快出来了…';
@@ -36,7 +40,7 @@ const cue = computed(() => {
   return '按住牌面，慢慢向下搓';
 });
 const hint = computed(() =>
-  done.value ? '收下即替换手牌并喝 1 份' : '搓到三成会自动翻开 · 中途松手不会消失'
+  done.value ? `收下即替换手牌并喝 ${units.value} 份` : '搓到三成自动翻开 · 看没看牌全场可见'
 );
 
 function finish(): void {
@@ -47,6 +51,7 @@ function finish(): void {
   p.value = 1;
   Sound.reveal();
   haptic([12, 40, 18]);
+  emit('reveal');
 }
 
 function autoReveal(): void {
@@ -128,7 +133,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
   <div class="overlay ritual" :class="{ 'is-on': on }" role="dialog" aria-modal="true" aria-label="搓开新手牌">
     <div class="overlay__scrim"></div>
     <header class="ritual__head">
-      <p class="overlay__eyebrow">换手牌 · 喝 1 份</p>
+      <p class="overlay__eyebrow">换手牌 · 喝 {{ units }} 份</p>
       <h2 class="ritual__title">你的新牌</h2>
     </header>
     <div class="ritual__stage">
@@ -156,17 +161,24 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
       </p>
     </div>
     <div class="ritual__read">
-      <p class="ritual__name" :class="{ 'is-on': done }">
+      <p class="ritual__name" :class="{ 'is-on': done }" aria-live="polite">
         {{ done ? cardName(props.card) : '？？' }}
       </p>
       <p class="ritual__hint">{{ hint }}</p>
     </div>
     <footer class="ritual__foot">
-      <button v-if="done" type="button" class="btn btn--primary btn--block" @click="close">
-        收下这张牌
+      <button
+        v-if="done"
+        type="button"
+        class="btn btn--primary btn--block"
+        :disabled="pending"
+        @click="close"
+      >
+        {{ pending ? '替换中…' : '收下这张牌' }}
       </button>
       <div v-else class="ritual__row">
-        <button type="button" class="btn btn--ghost btn--block" @click="autoReveal">直接翻开</button>
+        <button type="button" class="btn btn--ghost btn--block" @click="close">不看，直接收下</button>
+        <button type="button" class="btn btn--primary btn--block" @click="autoReveal">直接翻开</button>
       </div>
     </footer>
   </div>

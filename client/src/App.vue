@@ -8,7 +8,6 @@ import ResultScreen from './components/ResultScreen.vue';
 import RulesSheet from './components/RulesSheet.vue';
 import ShowdownOverlay from './components/ShowdownOverlay.vue';
 import TableScreen from './components/TableScreen.vue';
-import ThemeSheet from './components/ThemeSheet.vue';
 import { finishShowdown, S } from './store';
 
 /** 独立后台入口：/admin，不占玩家座位，不走 socket */
@@ -33,11 +32,10 @@ const isAdmin = location.pathname.replace(/\/$/, '') === '/admin';
 
     <ShowdownOverlay v-if="S.showdown && S.result" :result="S.result" @done="finishShowdown" />
     <RulesSheet v-if="S.rulesOpen" @close="S.rulesOpen = false" />
-    <ThemeSheet v-if="S.themeOpen" @close="S.themeOpen = false" />
     <ProfileSheet v-if="S.profileOpen" @close="S.profileOpen = false" />
     <LeaveConfirm v-if="S.confirmLeave" @cancel="S.confirmLeave = false" />
 
-    <div class="conn" :class="{ 'is-on': S.reconnecting }">重连中…</div>
+    <div class="conn" :class="{ 'is-on': S.reconnecting }">{{ S.roomId ? '重连中…' : '连不上服务器，检查同一 WiFi' }}</div>
     <div class="toast" :class="{ show: !!S.toast }" role="status" aria-live="polite">{{ S.toast }}</div>
 
     </template>

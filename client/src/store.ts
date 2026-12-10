@@ -130,7 +130,6 @@ export const S = reactive({
   pending: null as null | 'swapHand' | 'swapCommunity' | 'pass',
   offeredCard: null as Card | null,
   myBest: null as { label: string; fantasy: Card } | null,
-  handUnseen: false,
   confirmLeave: false,
   rulesOpen: false,
   profileOpen: false,
@@ -149,9 +148,9 @@ export const S = reactive({
 
   soundOn: (() => {
     try {
-      return localStorage.getItem('card-dream-sound') !== '0';
+      return localStorage.getItem('card-dream-sound') === '1';
     } catch {
-      return true;
+      return false;
     }
   })(),
 
@@ -163,7 +162,6 @@ export const S = reactive({
       return 'emerald' as Theme;
     }
   })(),
-  themeOpen: false,
   turnDeadline: 0,
   toast: '',
 });
@@ -223,6 +221,8 @@ export const canNextRound = (): boolean => Boolean(S.result) && isHost();
 
 function applyState(p: StatePayload): void {
   const prevCommunity = S.community;
+  // 超时广播时 currentPlayerId 已切到下一位，先留住是谁超的
+  const prevCurrent = S.currentPlayerId;
   S.roomId = p.roomId;
   S.phase = p.phase;
   S.config = p.config;
@@ -244,10 +244,11 @@ function applyState(p: StatePayload): void {
   S.lastCommunity = prevCommunity;
   S.lastAction = { seq: S.lastAction.seq + 1, type: p.reason, at: Date.now() };
   S.turnDeadline = p.turnDeadline ?? 0;
-  if ((p.reason === 'start' || p.reason === 'next') && S.myHand && !p.spectating) {
-    S.handUnseen = true;
+  if (p.reason === 'timeout') {
+    const who = playerById(prevCurrent);
+    if (!who) toast('超时未操作，已自动处理');
+    else toast(who.id === S.playerId ? '你超时了，已自动处理' : `${who.name} 超时，已自动处理`);
   }
-  if (p.reason === 'timeout') toast('超时未操作，已自动处理');
 
   if (p.phase === 'lobby') {
     S.screen = 'lobby';
@@ -283,12 +284,12 @@ socket.on('connect', () => {
 
 socket.on('disconnect', () => {
   S.connected = false;
-  if (S.screen !== 'entry') S.reconnecting = true;
+  S.reconnecting = true;
 });
 
+// 断线只在顶部「重连中…」常驻一条，不再重复弹 toast
 socket.on('connect_error', () => {
-  S.reconnecting = S.screen !== 'entry';
-  toast('连不上服务器，检查同一 WiFi');
+  S.reconnecting = true;
 });
 
 socket.on('room:created', (p: { roomId: string; playerId: string; joinUrl: string; qrDataUrl: string; config: GameConfig }) => {
@@ -437,6 +438,11 @@ export function startGame(): void {
 
 export function act(type: ActionType): void {
   socket.emit('game:action', { type });
+}
+
+/** 我真的看了手牌：只有看过才上报，服务端会告诉全场 */
+export function markLooked(): void {
+  socket.emit('game:look');
 }
 
 /** 单条群聊字数上限，与 server/rooms.ts 的 CHAT_MAX 保持一致 */

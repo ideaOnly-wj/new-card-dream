@@ -23,6 +23,7 @@ const {
   joinRoom,
   leaveRoom,
   backToLobby,
+  markLooked,
   nextRound,
   removePlayer,
   requestSeatSwap,
@@ -431,6 +432,33 @@ describe('换手牌两步：抽候选牌 → 收下/放弃', () => {
     const b = add(room.id, 'B');
     startGame(room, a.id);
     expect(applyAction(room, b.id, 'swapHandAccept').ok).toBe(false);
+  });
+});
+
+describe('看牌公开', () => {
+  it('发牌默认闷牌，看牌后全场可见，换到新牌又变闷', () => {
+    const { room, player: host } = createRoom('A');
+    const b = add(room.id, 'B');
+    startGame(room, host.id);
+    const looked = (viewer: string, id: string) =>
+      buildState(room, viewer, 'look').players.find((p) => p.id === id)?.looked;
+
+    expect(looked(b.id, host.id)).toBe(false);
+    expect(markLooked(room, host.id)).toBe(true);
+    expect(markLooked(room, host.id)).toBe(false); // 重复上报不再广播
+    expect(looked(b.id, host.id)).toBe(true);
+
+    // 轮到 B 换手牌：抽新牌时先算看过，收下后重新变闷
+    expect(room.currentPlayerId).toBe(b.id);
+    expect(applyAction(room, b.id, 'swapHand').ok).toBe(true);
+    expect(markLooked(room, b.id)).toBe(true);
+    expect(applyAction(room, b.id, 'swapHandAccept').ok).toBe(true);
+    expect(looked(host.id, b.id)).toBe(false);
+  });
+
+  it('非对局中不能上报看牌', () => {
+    const { room, player: host } = createRoom('A');
+    expect(markLooked(room, host.id)).toBe(false);
   });
 });
 

@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { animalOf, cardName, cups } from '../cards';
+import { animalOf, cups } from '../cards';
 import { REDUCE, Sound, haptic } from '../sound';
 import { useSeatFelt } from '../useSeatFelt';
-import { CHAT_MAX, S, act, askLeave, isMyTurn, playerById, sendChat, toast } from '../store';
-import { Card } from '../types';
+import { CHAT_MAX, S, act, askLeave, isMyTurn, markLooked, playerById, sendChat, toast } from '../store';
 import { bubbleClass } from '../bubbles';
 import CardViewer from './CardViewer.vue';
 import ChatSheet from './ChatSheet.vue';
 import PlayingCard from './PlayingCard.vue';
-import ScratchRitual from './ScratchRitual.vue';
 import SwapLogOverlay from './SwapLogOverlay.vue';
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -46,20 +44,21 @@ const sleeveIncoming = ref(false);
 const commHidden = ref(false);
 const commDealIn = ref(false);
 
-const busy = ref<null | 'deal' | 'swapHand' | 'swapCommunity'>(null);
+const busy = ref<null | 'deal' | 'swapCommunity'>(null);
 const handGlow = ref(false);
 const glowComm = ref(false);
 const commPhase = ref<'idle' | 'out' | 'in'>('idle');
 const commDisplayOld = ref(false);
 const commTension = ref(false);
-const showCallout = ref(false);
-const calloutText = ref('');
 
 const viewerOpen = ref(false);
 const logOpen = ref(false);
-const scratchOpen = ref(false);
-const scratchCard = ref<Card | null>(null);
-let resolveScratch: (() => void) | null = null;
+/** 手牌是否翻到牌面（点击切换）；翻牌不动长按速览那套 */
+const handFlipped = ref(false);
+/** 换手牌的新牌飞行中：落地前不亮「闷牌」 */
+const handSwapping = ref(false);
+let acceptTimer: number | undefined;
+let acceptTries = 0;
 
 const peekOn = ref(false);
 let holdTimer: number | undefined;
@@ -84,31 +83,35 @@ const canView = computed(
     !busy.value &&
     !dealing.value &&
     !viewerOpen.value &&
-    !scratchOpen.value &&
     Boolean(S.myHand)
 );
 
 const turnText = computed(() => {
-  if (S.spectating) return '观战中 · 下一局发牌正常入座';
+  if (S.spectating) return '观战中 · 下一局正常入座';
   if (dealing.value) return '发牌中…';
-  if (busy.value === 'swapHand') return '搓牌中…';
   if (busy.value === 'swapCommunity') return '换底牌…';
   if (isMyTurn()) {
     if (S.pending === 'pass') return '确认开牌中…';
-    return S.pending ? '确认换牌中…' : '轮到你说话 · 换牌后仍要点「过」';
+    return S.pending ? '确认换牌中…' : '轮到你';
   }
   const p = currentPlayer.value;
-  return p ? `轮到 ${p.name} 说话` : '等待开牌';
+  return p ? `轮到 ${p.name}` : '等待开牌';
 });
+
+/** 「这一过就开牌」按钮和确认框同源，避免两处判断走散 */
+const isLastPass = computed(() => S.passStreak + 1 >= playingCount.value);
+const passHint = computed(() => (isLastPass.value ? '最后一过 · 开牌' : '不喝'));
 
 const badgeText = computed(() => {
   if (dealing.value) return '发牌中';
-  return S.handUnseen ? '待看' : '已遮住';
+  // 换手牌的新牌还在飞，先别报「闷牌」，落地再说
+  if (handSwapping.value) return '';
+  return myLooked.value ? '已看' : '闷牌';
 });
 
 const handHint = computed(() => {
   if (dealing.value) return '发牌中…';
-  return '点看 · 按住速览';
+  return handFlipped.value ? '点击扣回 · 按住速览' : '点击翻牌 · 按住速览';
 });
 
 const confirmInfo = computed(() => {
@@ -118,8 +121,9 @@ const confirmInfo = computed(() => {
   }
   const mult = S.pending === 'swapHand' ? S.config.swapHandUnits : S.config.swapCommunityUnits;
   const label = S.pending === 'swapHand' ? '换手牌' : '换底牌';
-  const okText = S.pending === 'swapHand' ? '抽一张新牌' : `确认${label}`;
-  return { text: `${label} · 喝 ${mult} 份（${cups(S.config.base * mult)} 杯）`, okText };
+  const okText = `确认${label}`;
+  // 「换完还得点过」是这里唯一会咬人的规则，放在动手的那一刻说
+  return { text: `${label} · 喝 ${mult} 份（${cups(S.config.base * mult)} 杯）· 抽完仍要点「过」`, okText };
 });
 
 /** 座位第二行：本轮杯数 + 换手/换底分开计数，别把「给全场换底」和「给自己换手」混成一个数 */
@@ -137,6 +141,12 @@ const ringSeats = computed(() =>
   S.players.map((p, i) => ({ p, i })).filter(({ p }) => p.id !== S.playerId)
 );
 const myself = computed(() => playerById(S.playerId));
+/** 自己有没有看牌：公开状态，由服务端广播 */
+const myLooked = computed(() => Boolean(myself.value?.looked));
+/** 真看到牌面时才上报（翻牌 / 按住速览），选择不看就不发 */
+function seeHand(): void {
+  if (S.myHand && !myLooked.value) markLooked();
+}
 /** 和座位圈的 is-turn 同一条件，保证高亮同步 */
 const myTurnSeat = computed(() => S.currentPlayerId === S.playerId && S.phase === 'playing');
 const feltEl = ref<HTMLElement | null>(null);
@@ -186,7 +196,7 @@ const sayTimers = new Map<number, number>();
 let bubbleSeq = 0;
 const BUBBLE_KEEP = 3;
 const CHAT_PREVIEW = 24;
-let seatSnap = new Map<string, { hand: number; comm: number }>();
+let seatSnap = new Map<string, { hand: number; comm: number; passed: boolean }>();
 
 function say(who: string, text: string, kind: BubbleKind = 'event', key = ''): void {
   const rest = (bubbles.value[who] ?? []).filter((b) => !key || b.key !== key);
@@ -218,14 +228,15 @@ function clearBubbles(): void {
   bubbles.value = {};
 }
 
-/** 换牌都从公开的座位字段里比对出来，别人的手牌换牌也能看到；「过」由座位上的常驻胶囊表示 */
+/** 换牌和「过」都从公开的座位字段里比对出来，别人的动作也能看到；「过」另有座位上的常驻胶囊表示 */
 watch(
-  () => S.players.map((p) => `${p.id}:${p.swapHandCount}:${p.swapCommunityCount}`).join('|'),
+  () => S.players.map((p) => `${p.id}:${p.swapHandCount}:${p.swapCommunityCount}:${p.passed}`).join('|'),
   () => {
     if (S.phase === 'playing') {
       for (const p of S.players) {
         const prev = seatSnap.get(p.id);
         if (!prev) continue;
+        if (p.passed && !prev.passed) say(p.id, '过！', 'event', 'pass');
         if (p.swapHandCount > prev.hand) {
           say(p.id, `换手牌 +${cups(S.config.base * S.config.swapHandUnits)} 杯`, 'event', 'swapHand');
         }
@@ -235,7 +246,7 @@ watch(
       }
     }
     seatSnap = new Map(
-      S.players.map((p) => [p.id, { hand: p.swapHandCount, comm: p.swapCommunityCount }])
+      S.players.map((p) => [p.id, { hand: p.swapHandCount, comm: p.swapCommunityCount, passed: p.passed }])
     );
   },
   { flush: 'post' }
@@ -253,8 +264,16 @@ watch(
 const chatOpen = ref(false);
 const draft = ref('');
 
-/** 快捷短语常驻在输入框上方，一点就发，和手打消息一样是普通聊天 */
-const QUICK = ['换底你不炸了嘛？', '先过一手', '敬大家一杯 🍻', '等我一下', '开牌吧', '再来一局', '手下留情', '今晚不醉不归'];
+/** 快捷短语常驻在输入框上方，一点就发，和手打消息一样是普通聊天；按常用程度排，横滑看后面 */
+const QUICK = ['先过一手', '等我一下', '敬大家一杯 🍻', '手下留情', '开牌吧', '换底你不炸了嘛？', '再来一局', '今晚不醉不归'];
+
+/** 手滑连点别把同一句刷屏 */
+let lastPhrase = { text: '', at: 0 };
+function sendQuick(text: string): void {
+  if (text === lastPhrase.text && Date.now() - lastPhrase.at < 1000) return;
+  lastPhrase = { text, at: Date.now() };
+  sendChat(text);
+}
 
 function send(): void {
   const text = draft.value.trim();
@@ -265,11 +284,15 @@ function send(): void {
 
 /* ---------- 行动 ---------- */
 function requestAct(type: 'pass' | 'swapHand' | 'swapCommunity'): void {
-  if (!canAct.value) return;
+  if (!canAct.value) {
+    // 按钮用 aria-disabled，点击能进来：只在「单纯没轮到你」时解释，其余状态已有自己的提示
+    if (!S.pending && !S.offeredCard && !busy.value && !dealing.value) toast('还没轮到你');
+    return;
+  }
   Sound.init();
   if (type === 'pass') {
     // 这一过刚好凑满一圈就直接开牌，先确认避免误触
-    if (S.passStreak + 1 >= playingCount.value) {
+    if (isLastPass.value) {
       S.pending = 'pass';
       Sound.tick(1);
       return;
@@ -315,7 +338,7 @@ watch(
   () => isMyTurn() && !dealing.value,
   (mine, was) => {
     if (mine && !was) alertTurn();
-    else if (!mine && S.pending === 'pass') S.pending = null;
+    else if (!mine && S.pending) S.pending = null;
   }
 );
 
@@ -395,6 +418,7 @@ async function runDeal(): Promise<void> {
   Sound.init();
   dealing.value = true;
   busy.value = 'deal';
+  handFlipped.value = false;
   dealtIds.value = [];
   landingIds.value = [];
   sleeveIncoming.value = false;
@@ -516,35 +540,40 @@ async function runDeal(): Promise<void> {
   }
 }
 
-function openScratch(card: Card): Promise<void> {
-  scratchCard.value = card;
-  scratchOpen.value = true;
-  return new Promise<void>((resolve) => {
-    resolveScratch = resolve;
-  });
-}
-
-function onScratchClose(): void {
-  scratchOpen.value = false;
-  S.handUnseen = false;
-  const r = resolveScratch;
-  resolveScratch = null;
-  scratchCard.value = null;
-  r?.();
-}
-
-async function runHandSwap(): Promise<void> {
-  if (!S.offeredCard || scratchOpen.value) return;
-  busy.value = 'swapHand';
-  S.pending = null;
-  Sound.open();
-  haptic(12);
-  await openScratch(S.offeredCard);
-  busy.value = null;
-  // 只有收下才真正换牌
+/** 换手牌不再先搓牌：候选牌直接收下（抽了必收），看不看由玩家自己决定 */
+function acceptOffer(): void {
+  if (!S.offeredCard) return;
   act('swapHandAccept');
+  // 弱网丢包时候选牌还挂在服务端，隔一会儿再确认几次；收下后 offeredCard 清空即停
+  if (++acceptTries > 3) return;
+  clearTimeout(acceptTimer);
+  acceptTimer = window.setTimeout(acceptOffer, 1800);
+}
+
+/** 新牌和发牌一样从底牌位置飞进手牌位，牌面朝下 */
+async function flyHandIn(): Promise<void> {
+  handFlipped.value = false;
+  handSwapping.value = true;
+  S.pending = null;
   handGlow.value = true;
-  setTimeout(() => (handGlow.value = false), 1300);
+  sleeveIncoming.value = true;
+  window.setTimeout(() => (handGlow.value = false), 1300);
+  window.setTimeout(() => (sleeveIncoming.value = false), 1000);
+  haptic(6);
+
+  const table = tableEl.value;
+  const deckBox = boxOf(table?.querySelector<HTMLElement>('.community-card') ?? null);
+  const target = table?.querySelector<HTMLElement>('.my-card') ?? null;
+  try {
+    if (REDUCE || !fxLayerEl.value || !target) return;
+    const { ghost, anim } = flyGhost(deckBox, boxOf(target), 440, -8);
+    Sound.deal();
+    await doneAnim(anim);
+    ghost.remove();
+    Sound.land();
+  } finally {
+    handSwapping.value = false;
+  }
 }
 
 async function runCommunitySwap(): Promise<void> {
@@ -575,16 +604,11 @@ async function runCommunitySwap(): Promise<void> {
   Sound.reveal();
   haptic(12);
   ripple(commBox);
-  calloutText.value = S.community
-    ? `${S.currentPlayerId === S.playerId ? '你' : playerById(S.currentPlayerId)?.name ?? '有人'} 换底牌 · ${cardName(S.community)}`
-    : '底牌已换';
-  showCallout.value = true;
   glowComm.value = true;
   await wait(REDUCE ? 0 : 480);
 
   commPhase.value = 'idle';
   await wait(REDUCE ? 0 : 700);
-  showCallout.value = false;
   glowComm.value = false;
   busy.value = null;
 }
@@ -597,34 +621,33 @@ watch(
       clearBubbles();
       runDeal();
     } else if (t === 'swapHand') {
-      // 收到「收下」的广播：服务端已换牌并罚酒，这里只播反馈
+      // 收到「收下」的广播：服务端已换牌并罚酒，这里只播反馈（谁换的由座位气泡说）
       Sound.drink();
       haptic(18);
-      const who = playerById(S.currentPlayerId);
-      if (who && who.id !== S.playerId) {
-        toast(`${who.name} 换手牌 · +${cups(S.config.base * S.config.swapHandUnits)} 杯`);
-      }
     } else if (t === 'swapCommunity') runCommunitySwap();
   },
   { flush: 'post' }
 );
 
-// 候选牌只发给抽牌本人；收到即搓牌，重连时也会走到这里
+// 候选牌只发给抽牌本人：收到即收下并飞牌，重连时也会走到这里
 watch(
   () => S.offeredCard,
   (card) => {
-    if (card && S.phase === 'playing') runHandSwap();
+    acceptTries = 0;
+    if (!card || S.phase !== 'playing') return;
+    acceptOffer();
+    flyHandIn();
   },
   { flush: 'post' }
 );
 
-/* ---------- 看牌：点击细看 / 按住速看 ---------- */
+/* ---------- 看牌：点击翻牌 / 按住速看（原「点击放大」仍留在 openViewer 里备用） ---------- */
 function openViewer(): void {
   if (!canView.value || viewerOpen.value) return;
   Sound.init();
   Sound.open();
   haptic(8);
-  S.handUnseen = false;
+  seeHand();
   viewerOpen.value = true;
 }
 
@@ -633,7 +656,21 @@ function closeViewer(): void {
   viewerOpen.value = false;
   Sound.mask();
   haptic(6);
-  toast('手牌已遮住');
+}
+
+/** 点一下把牌翻到牌面，再点扣回；翻开就上报已看，扣回不撤销 */
+function flipHand(): void {
+  if (!S.myHand) return;
+  Sound.init();
+  handFlipped.value = !handFlipped.value;
+  if (handFlipped.value) {
+    Sound.open();
+    haptic(8);
+    seeHand();
+  } else {
+    Sound.mask();
+    haptic(6);
+  }
 }
 
 function sleeveDown(e: PointerEvent): void {
@@ -649,6 +686,7 @@ function sleeveDown(e: PointerEvent): void {
     peekOn.value = true;
     Sound.open();
     haptic(6);
+    seeHand();
   }, 170);
   try {
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -664,10 +702,9 @@ function sleeveUp(): void {
   if (peekActive) {
     peekActive = false;
     peekOn.value = false;
-    S.handUnseen = false;
     return;
   }
-  if (performance.now() - pressStart < 900) openViewer();
+  if (performance.now() - pressStart < 900) flipHand();
 }
 
 function sleeveCancel(): void {
@@ -682,6 +719,7 @@ function sleeveCancel(): void {
 /* ---------- 切后台立即遮住 ---------- */
 function panicMask(): void {
   if (viewerOpen.value) viewerOpen.value = false;
+  handFlipped.value = false;
   peekOn.value = false;
   peekActive = false;
 }
@@ -706,7 +744,7 @@ onMounted(() => {
   const t = S.lastAction.type;
   if (t === 'start' || t === 'next') runDeal();
   else dealtIds.value = S.players.filter((p) => !p.spectating).map((p) => p.id);
-  if (S.offeredCard) runHandSwap();
+  if (S.offeredCard) acceptOffer();
 });
 
 onBeforeUnmount(() => {
@@ -714,6 +752,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('blur', onBlur);
   clearTimeout(holdTimer);
   clearTimeout(nudgeTimer);
+  clearTimeout(acceptTimer);
   clearInterval(clock);
   popTimers.forEach((t) => clearTimeout(t));
   sayTimers.forEach((t) => clearTimeout(t));
@@ -724,17 +763,9 @@ onBeforeUnmount(() => {
   <section ref="tableEl" class="screen screen--table" :class="{ 'is-nudge': nudge }">
     <header class="tabletop">
       <span>房间 <b>{{ S.roomId }}</b></span>
-      <span class="tabletop__right">
+      <span class="tabletop__tools">
         <button type="button" class="soundbtn" aria-label="怎么玩" @click="S.rulesOpen = true">?</button>
-        <button
-          type="button"
-          class="soundbtn"
-          aria-label="选择主题"
-          @click="S.themeOpen = true"
-        >
-          色
-        </button>
-        <span><b>每份 {{ cups(S.config.base) }} 杯</b> · {{ playingCount }} 人</span>
+        <button type="button" class="cornerbtn" @click="askLeave">离开</button>
       </span>
     </header>
 
@@ -753,9 +784,9 @@ onBeforeUnmount(() => {
           }"
         ></i>
       </span>
+      <span class="tabletop__meta">每份 <b>{{ cups(S.config.base) }}</b> 杯</span>
     </p>
 
-    <button type="button" class="cornerbtn" @click="askLeave">离开</button>
     <button type="button" class="sidebtn" @click="logOpen = true">记录</button>
 
     <div class="table-felt" ref="feltEl">
@@ -791,7 +822,12 @@ onBeforeUnmount(() => {
           </span>
         </span>
         <span class="seat__meta">
-          <span class="seat__name" :title="p.name">{{ p.name }}<i v-if="p.isBot" class="seat__bot">AI</i></span>
+          <span class="seat__name" :title="p.name">{{ p.name }}<i v-if="p.isBot" class="seat__bot">AI</i><i
+            v-if="S.phase === 'playing' && !p.spectating"
+            class="seat__look"
+            :class="{ 'is-on': p.looked }"
+            :title="p.looked ? '已看牌' : '闷牌 · 还没看'"
+          >{{ p.looked ? '看' : '闷' }}</i></span>
           <span class="seat__drink">{{ seatMeta(p) }}</span>
         </span>
         <span v-if="drinkPops[p.id]" class="seat__pop">{{ drinkPops[p.id] }}</span>
@@ -829,7 +865,6 @@ onBeforeUnmount(() => {
             }"
           />
         </div>
-        <span v-if="showCallout" class="community__callout">{{ calloutText }}</span>
       </div>
       <span class="tablemark" aria-hidden="true">梦幻炸金花</span>
     </div>
@@ -845,7 +880,6 @@ onBeforeUnmount(() => {
           :class="b.kind === 'chat' ? bubbleClass(myself?.bubble) : 'bubble--event'"
         >{{ b.text }}</span>
       </span>
-      <span v-if="myTurnSeat" class="seat__badge seat__badge--turn">轮到你</span>
       <!-- 自己这一座就在最下面：座位号、头像、杯数，和座位圈里其他人一致 -->
       <div class="me" :class="{ 'has-drink': myDrinks > 0 }">
         <span class="seat__order">{{ myself?.seat }}</span>
@@ -858,20 +892,26 @@ onBeforeUnmount(() => {
           {{ animalOf(S.playerId) }}
         </button>
         <span class="me__who">
-          <span class="seat__name">{{ myself?.name }}</span>
+          <span class="seat__name">{{ myself?.name }}<i
+            v-if="S.phase === 'playing' && !S.spectating"
+            class="seat__look"
+            :class="{ 'is-on': myLooked }"
+            :title="myLooked ? '已看牌' : '闷牌 · 还没看'"
+          >{{ myLooked ? '看' : '闷' }}</i></span>
           <span class="seat__drink">
             本轮 {{ cups(myDrinks) }} 杯 · 今晚 {{ cups(myNight) }} 杯<template v-if="myself?.passed"> · 已过</template><template v-if="S.dealerId === S.playerId"> · 发牌</template>
           </span>
         </span>
         <span v-if="drinkPops[S.playerId]" class="seat__pop">{{ drinkPops[S.playerId] }}</span>
+        <!-- 轮次状态并进这一行：右边本来空着，省掉一整行也不再和「轮到你」角标重复 -->
+        <span class="me__status" :class="{ 'is-me': isMyTurn() && !dealing && !busy }">
+          <span class="me__status__text">
+            {{ turnText }}<span v-if="turnLeft > 0 && !dealing" class="turn__timer"> · {{ turnLeft }}s 后自动过</span>
+          </span>
+          <!-- 跳过做成行内文字：不额外占行，发牌结束收起时底栏高度不变，座位不会跳 -->
+          <button v-if="dealing" type="button" class="turn__skip" @click="skipDeal">跳过 ›</button>
+        </span>
       </div>
-
-      <p class="turn" :class="{ 'is-me': isMyTurn() && !dealing && !busy }">
-        {{ turnText }}<span v-if="turnLeft > 0 && !dealing" class="turn__timer"> · {{ turnLeft }}s 后自动过</span>
-        <!-- 跳过做成行内文字：不占额外一行，发牌结束收起时底栏高度不变，座位不会跳 -->
-        <button v-if="dealing" type="button" class="turn__skip" @click="skipDeal">跳过 ›</button>
-      </p>
-      <p v-if="S.spectating" class="spectating">本局你只观战，下一局发牌时正常入座</p>
 
       <div v-if="confirmInfo" class="confirm">
         <div class="confirm__text">
@@ -893,9 +933,9 @@ onBeforeUnmount(() => {
             class="sleeve"
             :class="{ 'is-hint': canAct, 'is-incoming': sleeveIncoming }"
             :disabled="!canView"
-            aria-label="点击查看手牌，按住快速查看"
+            aria-label="点击翻开手牌，按住快速查看"
           >
-            <span class="sleeve__slot">
+            <span class="sleeve__slot" :class="{ 'is-flipped': handFlipped }">
               <PlayingCard
                 size="hand"
                 back
@@ -906,24 +946,31 @@ onBeforeUnmount(() => {
                   land: landingIds.includes(S.playerId),
                 }"
               />
+              <PlayingCard
+                v-if="S.myHand"
+                :card="S.myHand"
+                size="hand"
+                class="sleeve__face--front"
+                :class="{ 'is-hidden': !dealtIds.includes(S.playerId) }"
+              />
             </span>
             <span class="peek" :class="{ 'is-on': peekOn }" aria-hidden="true">
               <PlayingCard v-if="S.myHand" :card="S.myHand" size="peek" corner-label="手" />
             </span>
-            <span class="sleeve__badge"><i></i>{{ badgeText }}</span>
+            <span v-if="badgeText" class="sleeve__badge"><i></i>{{ badgeText }}</span>
             <span class="sleeve__pulse" aria-hidden="true"></span>
           </button>
           <span class="handzone__hint">{{ handHint }}</span>
         </div>
 
         <div class="buttons">
-          <button type="button" class="act" :disabled="!canAct" @click="requestAct('swapHand')">
+          <button type="button" class="act" :aria-disabled="!canAct" @click="requestAct('swapHand')">
             换手牌<small>+{{ S.config.swapHandUnits }} 份</small>
           </button>
-          <button type="button" class="act act--pass" :disabled="!canAct" @click="requestAct('pass')">
-            过<small>轮到下家</small>
+          <button type="button" class="act act--pass" :aria-disabled="!canAct" @click="requestAct('pass')">
+            过<small>{{ passHint }}</small>
           </button>
-          <button type="button" class="act" :disabled="!canAct" @click="requestAct('swapCommunity')">
+          <button type="button" class="act" :aria-disabled="!canAct" @click="requestAct('swapCommunity')">
             换底牌<small>+{{ S.config.swapCommunityUnits }} 份</small>
           </button>
         </div>
@@ -936,7 +983,7 @@ onBeforeUnmount(() => {
           :key="p"
           type="button"
           class="quickphrase"
-          @click="sendChat(p)"
+          @click="sendQuick(p)"
         >{{ p }}</button>
       </div>
       <form class="chatbar" @submit.prevent="send">
@@ -948,11 +995,12 @@ onBeforeUnmount(() => {
             v-model="draft"
             type="text"
             :maxlength="CHAT_MAX"
+            :class="{ 'has-count': draft.length > 0 }"
             placeholder="聊两句…"
             aria-label="聊天输入框"
             enterkeyhint="send"
           />
-          <span class="chatbar__count" aria-hidden="true">{{ draft.length }}/{{ CHAT_MAX }}</span>
+          <span v-if="draft.length" class="chatbar__count" aria-hidden="true">{{ draft.length }}/{{ CHAT_MAX }}</span>
         </span>
         <button type="submit" class="chatbar__send" :disabled="!draft.trim()">发送</button>
       </form>
@@ -961,7 +1009,6 @@ onBeforeUnmount(() => {
     <CardViewer v-if="viewerOpen" :card="S.myHand" @close="closeViewer" />
     <SwapLogOverlay v-if="logOpen" @close="logOpen = false" />
     <ChatSheet v-if="chatOpen" @close="chatOpen = false" />
-    <ScratchRitual v-if="scratchOpen && scratchCard" :card="scratchCard" @close="onScratchClose" />
     <div ref="fxLayerEl" class="fx-layer"></div>
   </section>
 </template>

@@ -13,14 +13,14 @@ import {
   resolveSeatSwap,
   S,
   startGame,
-  THEME_LABEL,
+  toast,
   transferHost,
   updateConfig,
 } from '../store';
 
 const host = computed(isHost);
 const players = computed(() => S.players);
-const hasBot = computed(() => players.value.some((p) => p.isBot));
+const botCount = computed(() => players.value.filter((p) => p.isBot).length);
 const transferTargets = computed(() => players.value.filter((p) => p.id !== S.playerId && !p.isBot));
 const seatRequest = computed(() => S.seatRequest);
 const seatRequestText = computed(() => {
@@ -56,6 +56,50 @@ function closeConfig(): void {
   configOn.value = false;
 }
 
+/** 邀请浮层：桌心二维码太小，跨桌扫不动，点开给一张够大的 */
+const inviteOpen = ref(false);
+const canShare = typeof navigator.share === 'function';
+/** 局域网 http 不是安全上下文，navigator.clipboard 不可用，退到 execCommand */
+async function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* 落到 execCommand */
+    }
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:12pt;';
+  document.body.appendChild(ta);
+  ta.select();
+  ta.setSelectionRange(0, text.length); // iOS 要显式选区
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
+async function shareInvite(): Promise<void> {
+  const url = S.joinUrl;
+  if (!url) return;
+  const text = `房间 ${S.roomId}，梦幻炸金花等你：${url}`;
+  if (canShare) {
+    try {
+      await navigator.share({ text });
+    } catch {
+      // 用户取消分享，不打扰
+    }
+    return;
+  }
+  toast((await copyText(text)) ? '邀请已复制' : '长按下面的链接复制');
+}
+
 /** 移出玩家前二次确认，避免右上角小按钮误触 */
 const kickTarget = ref<{ id: string; name: string } | null>(null);
 function askKick(p: { id: string; name: string }): void {
@@ -80,6 +124,7 @@ function onKey(e: KeyboardEvent): void {
   if (e.key !== 'Escape') return;
   if (kickTarget.value) kickTarget.value = null;
   else if (transferTarget.value) transferTarget.value = null;
+  else if (inviteOpen.value) inviteOpen.value = false;
   else if (configOpen.value) closeConfig();
 }
 onMounted(() => document.addEventListener('keydown', onKey));
@@ -134,6 +179,12 @@ const minValue = computed(() => {
 });
 
 const baseLabel = (b: number) => (b === 0.5 ? '半杯' : `${cups(b)} 杯`);
+/** 大厅直接亮出赌注，别让人点开设置才知道这局喝多少 */
+const stakeLabel = computed(() => `${baseLabel(S.config.base)} · ${minUnits.value} 份`);
+const stakeTitle = computed(
+  () =>
+    `本局设置：每份酒量 ${baseLabel(S.config.base)}，最小的人喝 ${minUnits.value} 份，换手牌 ${S.config.swapHandUnits} 份、换底牌 ${S.config.swapCommunityUnits} 份`
+);
 const gradOn = (mult: number[]) =>
   mult.length === S.config.multipliers.length &&
   mult.every((m, i) => m === S.config.multipliers[i]);
@@ -183,34 +234,41 @@ function setCountdown(on: boolean): void {
     <button type="button" class="cornerbtn" @click="askLeave">离开</button>
     <div class="lobby__scroll">
       <div class="lobby__top">
-        <header class="lobby__head">
-          <p class="eyebrow">房间已建好 · {{ players.length }} 人</p>
-          <h2 class="roomno">{{ S.roomId }}</h2>
-          <p class="lobby__hint">把房间号和二维码给同桌的人</p>
-        </header>
-        <div class="qr" :class="{ 'qr--loading': !S.qrDataUrl }">
-          <img v-if="S.qrDataUrl" :src="S.qrDataUrl" alt="房间二维码" />
-          <span v-else>二维码生成中…</span>
-        </div>
-        <p class="qr__url">{{ S.joinUrl || '—' }}</p>
+        <h2 class="roomno">{{ S.roomId }}</h2>
+        <span class="lobby__count">{{ players.length }}/8 人</span>
+        <button type="button" class="lobby__invite" @click="inviteOpen = true">邀请</button>
       </div>
 
       <div class="lobby__tools">
         <button type="button" class="rulesbtn" @click="S.rulesOpen = true">规则 ›</button>
         <button
           type="button"
-          class="rulesbtn"
-          :aria-label="`选择主题，当前${THEME_LABEL[S.theme]}`"
-          @click="S.themeOpen = true"
+          class="rulesbtn stakebtn"
+          :title="stakeTitle"
+          :aria-label="stakeTitle"
+          @click="openConfig"
         >
-          主题 · {{ THEME_LABEL[S.theme] }}
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
+            <path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94L14.4 2.81a.5.5 0 0 0-.48-.41h-3.84a.5.5 0 0 0-.47.41L9.25 5.35a7 7 0 0 0-1.62.94L5.24 5.33a.5.5 0 0 0-.59.22L2.73 8.87a.5.5 0 0 0 .12.61l2.03 1.58c-.04.3-.06.62-.06.94s.02.64.06.94l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.04.24.24.41.48.41h3.84c.24 0 .43-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61l-2.03-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z" />
+          </svg>
+          <span class="stake__text"><span class="stake__word">本局：</span>{{ stakeLabel }}</span>
         </button>
-        <button type="button" class="rulesbtn" @click="openConfig">本局设置 ›</button>
       </div>
 
       <p class="seats__hint">围桌顺时针座次 · {{ seatHint }}</p>
       <p class="lobby__dealer">发牌者 <b>{{ dealerLabel }}</b>（之后由上一局最小者发牌）</p>
       <div ref="feltEl" class="table-felt lobby__felt">
+        <button
+          type="button"
+          class="qr"
+          :class="{ 'qr--loading': !S.qrDataUrl }"
+          aria-label="放大邀请二维码"
+          @click="inviteOpen = true"
+        >
+          <img v-if="S.qrDataUrl" :src="S.qrDataUrl" alt="" />
+          <span v-else>二维码生成中…</span>
+          <span v-if="S.qrDataUrl" class="qr__zoom" aria-hidden="true">点开邀请</span>
+        </button>
         <ul class="seats seats--tight">
           <li
             v-for="(p, i) in slots"
@@ -366,8 +424,24 @@ function setCountdown(on: boolean): void {
         <div class="cfgrow">
           <span>机器人</span>
           <div class="seg">
-            <button type="button" :disabled="!host || !hasBot" @click="removeBot">－ 减一个</button>
-            <button type="button" :disabled="!host" @click="addBot">＋ 加一个</button>
+            <button
+              type="button"
+              :disabled="!host || !botCount"
+              aria-label="减少一个机器人"
+              @click="removeBot"
+            >
+              －
+            </button>
+            <b class="seg__val">{{ botCount }}</b>
+            <button
+              type="button"
+              :disabled="!host || players.length >= 8"
+              :title="players.length >= 8 ? '房间满了' : '增加一个机器人'"
+              aria-label="增加一个机器人"
+              @click="addBot"
+            >
+              ＋
+            </button>
           </div>
         </div>
         <div v-if="host && transferTargets.length" class="cfgrow">
@@ -378,6 +452,23 @@ function setCountdown(on: boolean): void {
             </button>
           </div>
         </div>
+          </div>
+        </div>
+
+        <div v-if="inviteOpen" class="overlay theme is-on" role="dialog" aria-modal="true" aria-label="邀请同桌">
+          <div class="overlay__scrim" @click="inviteOpen = false"></div>
+          <div class="theme__panel lobby__invite">
+            <button type="button" class="overlay__close" aria-label="关闭邀请" @click="inviteOpen = false">×</button>
+            <p class="overlay__eyebrow">邀请同桌</p>
+            <h2 class="theme__title">房间 {{ S.roomId }}</h2>
+            <div class="lobby__bigqr">
+              <img v-if="S.qrDataUrl" :src="S.qrDataUrl" alt="房间二维码" />
+              <span v-else>二维码生成中…</span>
+            </div>
+            <p class="qr__url">{{ S.joinUrl || '—' }}</p>
+            <button type="button" class="btn btn--primary btn--block" @click="shareInvite">
+              {{ canShare ? '分享邀请' : '复制邀请链接' }}
+            </button>
           </div>
         </div>
 

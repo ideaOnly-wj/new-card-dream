@@ -42,6 +42,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
         <li>
           <b>换牌</b>换手牌喝 {{ S.config.swapHandUnits }} 份、换底牌喝 {{ S.config.swapCommunityUnits }} 份；抽牌后必须收下，仍要「过」；换手牌不重置进度，换底牌才重置本圈。
         </li>
+        <li><b>看牌</b>抽到的新牌可以不看，闷着收下；你究竟看没看，全场都看得见。</li>
         <li><b>开牌</b>一圈全过就开牌，从发牌者下家依次亮牌。</li>
         <li>
           <b>结算</b>{{ settleText }}；豹子 +2 份、同花顺 +1 份 加底。

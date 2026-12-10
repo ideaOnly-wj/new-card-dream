@@ -23,7 +23,8 @@ export const Sound = {
   ctx: null as AudioContext | null,
   /** 总线：统一增益 + 压缩，避免提高响度后削波 */
   bus: null as GainNode | null,
-  enabled: true,
+  /** 默认静音，桌面页挂载时按 S.soundOn 同步 */
+  enabled: false,
 
   init(): AudioContext | null {
     if (!this.enabled || !AC) return null;

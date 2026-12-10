@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { animalOf, rankLabel, SUIT, cups } from '../cards';
-import { askLeave, backToLobby, nextRound, S, THEME_LABEL } from '../store';
+import { askLeave, backToLobby, nextRound, S } from '../store';
 import { useSeatFelt } from '../useSeatFelt';
 import { ResultRow } from '../types';
 import PlayingCard from './PlayingCard.vue';
@@ -159,13 +159,6 @@ function breakdown(r: ResultRow): string {
           {{ detailOpen ? '收起详情' : '查看详情' }}
         </button>
         <button class="btn btn--ghost btn--sm" @click="logOpen = true">换牌记录</button>
-        <button
-          class="btn btn--ghost btn--sm"
-          :aria-label="`选择主题，当前${THEME_LABEL[S.theme]}`"
-          @click="S.themeOpen = true"
-        >
-          主题 · {{ THEME_LABEL[S.theme] }}
-        </button>
         <button class="btn btn--ghost btn--sm" @click="askLeave">离开房间</button>
       </div>
     </div>

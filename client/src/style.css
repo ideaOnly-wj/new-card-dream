@@ -134,7 +134,7 @@ button { touch-action: manipulation; }
 
 body {
   margin: 0;
-  min-height: 100dvh;
+  height: var(--app-h, 100dvh);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -153,7 +153,7 @@ body {
   position: relative;
   width: 100%;
   max-width: 430px;
-  height: 100dvh;
+  height: var(--app-h, 100dvh);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -165,7 +165,7 @@ body {
 
 @media (min-width: 520px) {
   .app {
-    height: min(880px, calc(100dvh - 40px));
+    height: min(880px, calc(var(--app-h, 100dvh) - 40px));
     border-radius: 26px;
     box-shadow: 0 24px 70px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .06);
   }
@@ -431,7 +431,6 @@ body {
   gap: 10px;
 }
 .lobby__scroll::-webkit-scrollbar { display: none; }
-.lobby__head { text-align: center; padding-top: 4px; }
 .roomno {
   margin: 2px 0 4px;
   font-size: 36px;
@@ -439,22 +438,38 @@ body {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
-.lobby__hint { margin: 0; font-size: 12px; color: var(--muted); }
 
-/* 房间信息左、二维码右并排，尽量一屏放下不用滚 */
+/* 房间信息压成一行：房间号 + 人数 + 邀请，高度让给桌面 */
 .lobby__top {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 116px;
-  column-gap: 12px;
+  display: flex;
   align-items: center;
+  gap: 8px;
   margin-top: 26px; /* 让开头避开左上「设置」和右上「离开」 */
 }
-.lobby__top .lobby__head { grid-area: 1 / 1; text-align: left; padding: 0; }
-.lobby__top .roomno { margin: 0 0 2px; font-size: 30px; }
-.lobby__top .qr { grid-area: 1 / 2 / span 2 / 2; width: 116px; margin: 0; padding: 7px; }
-.lobby__top .qr img { width: 102px; height: 102px; }
-.lobby__top .qr--loading { display: grid; place-items: center; height: 116px; text-align: center; }
-.lobby__top .qr__url { grid-area: 2 / 1; margin: 4px 0 0; text-align: left; }
+.lobby__top .roomno { margin: 0; font-size: 30px; }
+.lobby__count {
+  padding: 3px 8px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--muted);
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+.lobby__invite {
+  margin-left: auto;
+  padding: 6px 14px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--gold);
+  background: rgba(232, 193, 105, .12);
+  border: 1px solid rgba(232, 193, 105, .45);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.lobby__invite:active { background: rgba(232, 193, 105, .24); }
 
 .qr {
   width: 176px;
@@ -490,6 +505,46 @@ body {
   min-height: 210px;
   height: auto;
   margin: 2px 0 0;
+}
+/* 二维码躺进桌心椭圆里：点开给一张够大的，跨桌也能扫 */
+.lobby__felt .qr {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 0;
+  width: 96px;
+  height: 96px;
+  margin: 0;
+  padding: 6px;
+  transform: translate(-50%, -50%);
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+.lobby__felt .qr:active { transform: translate(-50%, -50%) scale(.96); }
+.lobby__felt .qr img { display: block; width: 84px; height: 84px; }
+.lobby__felt .qr__zoom {
+  position: absolute;
+  left: 50%;
+  bottom: -15px;
+  transform: translateX(-50%);
+  font-size: 9px;
+  letter-spacing: .08em;
+  color: var(--muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.lobby__felt .qr--loading {
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  line-height: 1.4;
+  text-align: center;
+}
+/* 矮屏（分屏/键盘顶起）座位会压到桌心，二维码让位给座位，邀请仍在右上角 */
+@media (max-height: 560px) {
+  .lobby__felt .qr,
+  .lobby__felt .qr--loading { display: none; }
 }
 .seat.seat--lobby {
   min-height: 62px;
@@ -649,6 +704,30 @@ body {
 .lobby__dealer b { color: var(--ink); }
 .lobby__dealer span { font-size: 11px; }
 
+/* 邀请浮层：够大的二维码 + 分享/复制 */
+.lobby__bigqr {
+  width: min(280px, 70vw);
+  margin: 0 auto;
+  padding: 12px;
+  background: #fff;
+  border-radius: 18px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .35);
+}
+.lobby__bigqr img { display: block; width: 100%; height: auto; }
+.lobby__bigqr span {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  font-size: 12px;
+  color: #5a5a5a;
+}
+.lobby__invite .qr__url { margin: 10px 0 14px; }
+/* 矮屏时面板比屏幕高，底部按钮要能滚到 */
+.lobby__invite {
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+
 /* ---------- 牌桌 ---------- */
 .screen--table {
   padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
@@ -663,14 +742,21 @@ body {
 }
 .tabletop {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 12px;
   font-size: 11.5px;
   color: var(--muted);
-  /* 上面让出固定「设」按钮的位置，右侧不再被角落的「离开」占位 */
-  padding: calc(32px + env(safe-area-inset-top)) 2px 0;
+  /* 左上角是全局「设置」圆钮，房号让开它，和它同一行的视觉基线 */
+  padding-left: 34px;
 }
 .tabletop b { color: var(--ink); font-variant-numeric: tabular-nums; }
-.tabletop__right { display: flex; align-items: center; gap: 10px; }
+/* 房间号和工具按钮同一行：左边房号，右边问号/主题/离开 */
+.tabletop__tools { display: flex; align-items: center; gap: 8px; }
+.tabletop__tools .cornerbtn {
+  position: static;
+  padding: 7px 12px;
+}
 .soundbtn {
   position: relative;
   width: 28px;
@@ -701,16 +787,17 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 10px;
-  margin: -6px 0 0;
+  margin: 0;
   padding: 0 2px;
   font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .tabletop__hud b { color: var(--gold); }
+/* 「每份 X 杯 · N 人」贴右，和左上的房号对齐成两列 */
+.tabletop__meta { margin-left: auto; font-size: 11.5px; }
 /* 行内「跳过」：不额外占一行，免得底栏高度变化把牌桌座位顶得跳一下 */
 .turn__skip {
-  margin-left: 6px;
   padding: 0;
   font-family: inherit;
   font-size: 11px;
@@ -948,33 +1035,42 @@ body {
 .bubble--lemon { --bubble-hi: #fff6c9; --bubble-bg: #ffd23f; color: #3a2b00; }
 .bubble--neon { --bubble-hi: #b8fdff; --bubble-bg: #2fd0e0; color: #04222a; }
 .bubble--ink { --bubble-hi: #6d7583; --bubble-bg: #3a3f4a; color: #eef2f8; border-color: rgba(255, 255, 255, .28); }
-/* 系统事件气泡（换牌）：中性深灰，和人说话的彩色气泡区分开 */
+/* 系统事件气泡（换牌 / 过）：不跟玩家配色，做成一块实心深色标签，
+   半透明灰压在牌桌绿色上会糊成一团，所以底色不透明、描边用金色压边 */
 .bubble--event {
-  --bubble-hi: rgba(64, 74, 70, .96);
-  --bubble-bg: rgba(34, 43, 39, .96);
-  color: #e6ece8;
-  border-color: rgba(255, 255, 255, .14);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, .3);
+  --bubble-hi: #2c3430;
+  --bubble-bg: #1d2420;
+  padding: 4px 10px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: #f1e8d4;
+  background: linear-gradient(180deg, var(--bubble-hi), var(--bubble-bg));
+  border-color: rgba(232, 193, 105, .32);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .07);
 }
 /* 局内气泡：座位牌（含自己那张手牌）上方冒一条「这人刚干了什么」，几秒后自己消失。
    没消失前又冒新的就往上层叠，栈底贴着卡片，最下面那条才带尾巴 */
 .bubble-stack {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 50%;
   bottom: calc(100% + 13px);
   z-index: 4;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 5px;
+  /* 座位本身只有一张牌宽，气泡跟着它撑开会折成两行；按内容定宽、居中对齐牌位 */
+  width: max-content;
+  max-width: 148px;
+  transform: translateX(-50%);
   pointer-events: none;
 }
 /* 自己那条不跟着手牌，而是浮在整张黑色操作卡的左上角 */
 .bubble-stack--bar {
   left: 12px;
-  right: auto;
   bottom: calc(100% + 8px);
+  transform: none;
   align-items: flex-start;
 }
 .seat__bubble {
@@ -1044,17 +1140,6 @@ body {
   pointer-events: none;
 }
 .community { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.community__callout {
-  padding: 3px 10px;
-  font-size: 10.5px;
-  line-height: 1.5;
-  letter-spacing: .05em;
-  color: #2a1d05;
-  background: linear-gradient(180deg, #f4d68f, #d9b158);
-  border-radius: 999px;
-  animation: calloutIn .25s ease both;
-}
-.community__callout[hidden] { display: none; }
 .community.is-tension .card__ghost { animation: labelPulse .9s ease-in-out infinite; }
 .community__card { position: relative; line-height: 0; perspective: 900px; }
 .community__focus {
@@ -1072,9 +1157,10 @@ body {
 
 .progress { font-size: 11.5px; color: var(--muted); }
 .progress b { color: var(--ink); font-variant-numeric: tabular-nums; }
-.progress__dots { display: flex; gap: 6px; }
+/* 17px/5px：8 人满桌时进度条 + 每份酒量还能塞进一行 */
+.progress__dots { display: flex; gap: 5px; }
 .progress__dots i {
-  width: 18px;
+  width: 17px;
   height: 3px;
   border-radius: 2px;
   background: rgba(255, 255, 255, .16);
@@ -1099,19 +1185,27 @@ body {
   transition: background .25s ease, border-color .25s ease;
 }
 
-.turn { margin: 0; font-size: 12px; color: var(--muted); }
-.turn b { color: var(--ink); }
-.turn.is-me { color: var(--ink); }
-.spectating { margin: 0; font-size: 12px; color: var(--gold); }
-.turn.is-me::before {
+/* 轮次状态贴在「我这一座」右侧：不再单独占一行，也不和角标重复 */
+.me__status {
+  margin-left: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.me__status__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.me__status.is-me { color: var(--ink); }
+.me__status.is-me::before {
   content: "";
-  display: inline-block;
+  flex: none;
   width: 6px;
   height: 6px;
-  margin-right: 6px;
   border-radius: 50%;
   background: var(--gold);
-  vertical-align: 1px;
 }
 
 /* 浮在按钮之上：不占流内高度，弹出时不挤压上方牌桌 */
@@ -1163,21 +1257,22 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  justify-content: space-between;
+  gap: 4px;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-touch-callout: none;
 }
 .handzone__hint {
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1.4;
   white-space: nowrap;
   color: var(--muted);
 }
 .sleeve {
   position: relative;
-  width: 60px;
-  height: 84px;
+  width: 52px;
+  height: 73px;
   flex: none;
   padding: 0;
   border: 0;
@@ -1210,6 +1305,22 @@ body {
 }
 .sleeve__slot { position: absolute; inset: 0; z-index: 1; display: block; }
 .sleeve__slot .card { width: 100%; height: 100%; }
+/* 点击翻牌：牌背和牌面背靠背，翻 180° 换一面露出来 */
+.sleeve { perspective: 640px; }
+.sleeve__slot {
+  transform-style: preserve-3d;
+  will-change: transform;
+  /* 末尾轻微回弹，像手指弹一下牌，而不是机械转半圈 */
+  transition: transform .46s cubic-bezier(.34, 1.28, .44, 1);
+}
+.sleeve__slot.is-flipped { transform: rotateY(180deg); }
+.sleeve__slot > .card { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.sleeve__slot > .sleeve__face--front {
+  --fs: 17px;
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+}
 .sleeve__badge {
   position: absolute;
   top: -8px;
@@ -1228,7 +1339,13 @@ body {
   border: 1px solid rgba(255, 255, 255, .16);
   border-radius: 999px;
   transform: translateX(-50%);
+  transition: opacity .22s ease, transform .22s ease;
   pointer-events: none;
+}
+/* 翻开后牌面顶到牌套上沿，徽章让位，别压住角标 */
+.sleeve__slot.is-flipped ~ .sleeve__badge {
+  opacity: 0;
+  transform: translate(-50%, -6px);
 }
 .sleeve__badge i {
   width: 4px;
@@ -1389,7 +1506,7 @@ body {
 .chatbar input {
   width: 100%;
   min-width: 0;
-  padding: 8px 44px 8px 12px;
+  padding: 8px 12px;
   font-family: inherit;
   /* 16px：iOS 聚焦小于 16px 的输入框会整页放大 */
   font-size: 16px;
@@ -1399,6 +1516,7 @@ body {
   border-radius: 999px;
   outline: none;
 }
+.chatbar input.has-count { padding-right: 44px; }
 .chatbar input::placeholder { color: var(--muted); font-size: 13px; }
 .chatbar input:focus { border-color: var(--gold); }
 .chatbar__count {
@@ -1424,12 +1542,14 @@ body {
   cursor: pointer;
 }
 .chatbar__send:disabled { color: var(--muted); background: rgba(255, 255, 255, .08); cursor: default; }
-/* 快捷短语：一排横滑的小胶囊，点一下就发出去 */
+/* 快捷短语：一排横滑的小胶囊，点一下就发出去；右缘渐隐提示还能滑 */
 .quickphrases {
   display: flex;
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
+  mask-image: linear-gradient(to right, #000 88%, transparent);
 }
 .quickphrases::-webkit-scrollbar { display: none; }
 .quickphrase {
@@ -1449,7 +1569,7 @@ body {
 .buttons { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 8px; flex: 1; min-width: 0; }
 .act {
   font-family: inherit;
-  min-height: 48px;
+  min-height: 64px;
   padding: 8px 4px;
   display: flex;
   flex-direction: column;
@@ -1475,7 +1595,8 @@ body {
 }
 .act--pass small { color: #5c4310; }
 .act:active { transform: scale(.985); }
-.act[disabled] { opacity: .4; pointer-events: none; }
+/* aria-disabled 而不是 disabled：没轮到时点一下要给一句提示，而不是毫无反应 */
+.act[aria-disabled="true"] { opacity: .4; }
 
 /* ---------- 扑克牌 ---------- */
 .card {
@@ -1767,7 +1888,7 @@ body {
 /* ---------- toast ---------- */
 .toast {
   position: absolute;
-  top: 14px;
+  top: calc(14px + env(safe-area-inset-top));
   left: 50%;
   z-index: 60;
   max-width: 88%;
@@ -1893,6 +2014,23 @@ body {
   background: var(--gold);
   border-radius: 3px;
   vertical-align: 1px;
+}
+/* 看 / 闷：有没有看过手牌，全场可见 */
+.seat__look {
+  margin-left: 3px;
+  padding: 0 3px;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--muted);
+  border: 1px solid rgba(var(--muted-rgb), .45);
+  border-radius: 3px;
+  vertical-align: 1px;
+}
+.seat__look.is-on {
+  color: var(--gold);
+  border-color: rgba(232, 193, 105, .55);
 }
 .seat.is-passed .seat__drink { color: rgba(var(--muted-rgb), .72); }
 .progress__dots i.pop { animation: dotPop .32s cubic-bezier(.2, .9, .3, 1) both; }
@@ -2163,7 +2301,8 @@ body {
   align-items: center;
   gap: 6px;
 }
-.ritual__row { width: 100%; }
+.ritual__row { width: 100%; display: flex; gap: 8px; }
+.ritual__row .btn { flex: 1; }
 .ritual__mask {
   min-height: 40px;
   padding: 6px 12px;
@@ -2480,10 +2619,6 @@ body {
   0% { clip-path: inset(0 0 100% 0); opacity: 1; }
   100% { clip-path: inset(0 0 0 0); opacity: 0; }
 }
-@keyframes calloutIn {
-  from { opacity: 0; transform: translateY(-4px) scale(.96); }
-  to { opacity: 1; transform: none; }
-}
 @keyframes labelPulse {
   0%, 100% { opacity: .55; }
   50% { opacity: 1; }
@@ -2526,7 +2661,6 @@ body {
   .scratch .card { --fs: 58px; }
   .viewer__stage,
   .ritual__stage { gap: 14px; }
-  .sleeve { width: 54px; height: 76px; }
   .peek { width: 80px; bottom: calc(100% + 14px); }
   .peek .card { --fs: 28px; }
   .seat { min-height: 50px; }
@@ -2602,6 +2736,8 @@ body {
   transition: opacity .2s;
 }
 .conn.is-on { opacity: 1; }
+/* 断线药丸在场时 toast 下移一行，两颗药丸不叠着盖住 */
+.conn.is-on ~ .toast { top: calc(44px + env(safe-area-inset-top)); }
 
 .btn--sm { font-size: 12px; padding: 10px; }
 
@@ -2781,25 +2917,13 @@ body {
 .rules__list::-webkit-scrollbar-thumb { background: rgba(232, 193, 105, .4); border-radius: 2px; }
 .rules__panel > .btn { flex: none; }
 
-/* ---------- 主题选择弹层 ---------- */
-.overlay.theme { justify-content: center; padding: 20px; }
-.theme__panel {
-  position: relative;
-  z-index: 2;
-  width: min(94%, 380px);
-  padding: 26px 20px 18px;
-  border: 1px solid rgba(255, 255, 255, .12);
-  border-radius: 20px;
-  background: linear-gradient(180deg, var(--felt-panel), var(--felt-lo));
-  box-shadow: 0 20px 50px rgba(0, 0, 0, .5);
-}
-.theme__title { margin: 6px 0 16px; font-size: 22px; color: var(--ink); }
-.theme__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+/* ---------- 桌布主题色块（个人设置里） ---------- */
+.theme__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .theme__item {
   display: grid;
   justify-items: center;
-  gap: 7px;
-  padding: 9px 4px 8px;
+  gap: 5px;
+  padding: 7px 4px 6px;
   font-family: inherit;
   font-size: 12px;
   color: var(--muted);
@@ -2816,7 +2940,7 @@ body {
 .theme__swatch {
   display: block;
   width: 100%;
-  height: 42px;
+  height: 32px;
   border-radius: 10px;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
 }
@@ -2829,7 +2953,6 @@ body {
 .theme__swatch--aurora { background: linear-gradient(135deg, #2aa9b8, #24408c 52%, #0b1630); }
 .theme__swatch--neon { background: linear-gradient(135deg, #b02a9a, #6a1d82 52%, #260a30); }
 .theme__swatch--molten { background: linear-gradient(135deg, #d66220, #812c14 52%, #2a0f06); }
-.theme__hint { margin: 14px 0 0; text-align: center; font-size: 11px; color: var(--muted); }
 
 .turn__timer { color: var(--gold); font-variant-numeric: tabular-nums; }
 
@@ -2855,6 +2978,7 @@ body {
 /* 大厅内容会从按钮底下滚过，用不透明底色，避免压在白色二维码上看不清 */
 .lobby__tools {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
 }
@@ -2863,6 +2987,13 @@ body {
   background: var(--felt-panel);
   border-color: rgba(232, 193, 105, .45);
   box-shadow: 0 4px 12px rgba(0, 0, 0, .35);
+}
+/* 本局设置：齿轮图标和赌注排一行 */
+.stakebtn { display: inline-flex; align-items: center; gap: 5px; }
+.stakebtn svg { flex: none; }
+/* 320 宽放不下「本局：」，齿轮本身已经说明是设置 */
+@media (max-width: 340px) {
+  .stake__word { display: none; }
 }
 
 /* ---------- 昵称与气泡弹层 ---------- */
@@ -2876,10 +3007,21 @@ body {
   border-radius: 20px;
   background: linear-gradient(180deg, var(--felt-panel), var(--felt-lo));
   box-shadow: 0 20px 50px rgba(0, 0, 0, .5);
-  /* 小屏或键盘顶起来时面板自己滚，保存按钮始终能点到 */
+  /* 小屏或键盘顶起来时只让内容区滚，保存按钮常驻底部 */
+  display: flex;
+  flex-direction: column;
   max-height: 100%;
-  overflow-y: auto;
+  overflow: hidden;
 }
+/* 面板窄、内容只溢出一点，原生细条会像一条分隔线：隐掉滚动条，靠滚动手感 */
+.profile__body {
+  overflow-y: auto;
+  min-height: 0;
+  padding-bottom: 14px;
+  scrollbar-width: none;
+}
+.profile__body::-webkit-scrollbar { display: none; }
+.profile__foot { flex: none; padding-top: 10px; }
 .profile__title { margin: 4px 0 12px; font-size: 22px; color: var(--ink); }
 .profile__field {
   display: flex;

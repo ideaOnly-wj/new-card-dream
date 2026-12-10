@@ -8,6 +8,8 @@ const on = ref(false);
 
 const community = computed(() => S.swapLog.filter((e) => e.type === 'swapCommunity'));
 const mine = computed(() => S.swapLog.filter((e) => e.type === 'swapHand' && e.playerId === S.playerId));
+/** 闷牌时手牌记录会泄露你还没看的牌，先挡住，看牌后才放出来 */
+const myLooked = computed(() => S.players.find((p) => p.id === S.playerId)?.looked ?? false);
 
 function close(): void {
   emit('close');
@@ -52,7 +54,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
 
         <section class="log__group">
           <h3>换手牌 · 仅你可见 <span>{{ mine.length }}</span></h3>
-          <p v-if="!mine.length" class="log__empty">你还没换过手牌</p>
+          <p v-if="!myLooked" class="log__empty">你还在闷牌，看牌后才能回看换牌记录</p>
+          <p v-else-if="!mine.length" class="log__empty">你还没换过手牌</p>
           <ol v-else class="log__list">
             <li v-for="(e, i) in mine" :key="i">
               <b>你</b>

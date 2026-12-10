@@ -18,6 +18,7 @@ export type StateReason =
   | 'swapCommunity'
   | 'leave'
   | 'timeout'
+  | 'look'
   | 'seat'
   | 'host'
   | 'next';
@@ -29,6 +30,8 @@ export interface ServerPlayer {
   connected: boolean;
   holeCard: Card | null;
   passed: boolean;
+  /** 是否看过当前手牌：公开信息，决定座位上显示「看」还是「闷」；换到新牌后重新变闷 */
+  looked: boolean;
   swapHandCount: number;
   swapCommunityCount: number;
   drinks: number;
@@ -121,6 +124,8 @@ export interface PlayerView {
   name: string;
   connected: boolean;
   passed: boolean;
+  /** 是否看过当前手牌（全场可见） */
+  looked: boolean;
   swapHandCount: number;
   swapCommunityCount: number;
   drinks: number;
@@ -278,6 +283,7 @@ function newPlayer(name: string, isBot = false): ServerPlayer {
     connected: isBot,
     holeCard: null,
     passed: false,
+    looked: false,
     swapHandCount: 0,
     swapCommunityCount: 0,
     drinks: 0,
@@ -540,6 +546,7 @@ function deal(room: Room): void {
   room.pendingSwap = null;
   room.players.forEach((p) => {
     p.holeCard = null;
+    p.looked = p.isBot;
     p.swapHandCount = 0;
     p.swapCommunityCount = 0;
     p.drinks = 0;
@@ -685,6 +692,8 @@ export function applyAction(room: Room, playerId: string, rawType: unknown): Act
     room.pendingSwap = null;
     const before = player.holeCard as Card;
     player.holeCard = offer.card;
+    // 新牌默认没看过；机器人不看牌就没法做决策，直接算看过
+    player.looked = player.isBot;
     player.drinks += room.config.base * room.config.swapHandUnits;
     player.swapHandCount += 1;
     room.swapLog.push({
@@ -716,6 +725,16 @@ export function applyAction(room: Room, playerId: string, rawType: unknown): Act
   resetCircle(room);
   room.currentPlayerId = playerId;
   return { ok: true, ended: false };
+}
+
+/** 看牌只改公开状态：不推进回合、不重置倒计时，重复上报不再广播 */
+export function markLooked(room: Room, playerId: string): boolean {
+  const player = findPlayer(room, playerId);
+  if (room.phase !== 'playing' || !player || player.spectating || !player.holeCard) return false;
+  if (player.looked) return false;
+  player.looked = true;
+  room.lastActivity = Date.now();
+  return true;
 }
 
 function computeResult(room: Room): ResultPayload {
@@ -845,6 +864,7 @@ export function buildState(room: Room, viewerId: string, reason: StateReason): S
       name: p.name,
       connected: p.connected,
       passed: p.passed,
+      looked: p.looked,
       swapHandCount: p.swapHandCount,
       swapCommunityCount: p.swapCommunityCount,
       drinks: p.drinks,

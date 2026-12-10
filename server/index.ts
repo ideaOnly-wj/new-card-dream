@@ -33,6 +33,7 @@ import {
   joinRoom,
   leaveRoom,
   markConnected,
+  markLooked,
   nextRound,
   backToLobby,
   removePlayer,
@@ -194,7 +195,8 @@ function scheduleTurn(room: Room): void {
 }
 
 function broadcastState(room: Room, reason: StateReason): void {
-  scheduleTurn(room);
+  // 看牌不改变回合，重排倒计时会让「反复看牌」无限延长自己的时间
+  if (reason !== 'look') scheduleTurn(room);
   for (const p of room.players) {
     if (!p.socketId) continue;
     io.to(p.socketId).emit('game:state', buildState(room, p.id, reason));
@@ -434,6 +436,14 @@ io.on('connection', (socket) => {
       return;
     }
     broadcastState(room, type === 'swapHand' ? 'swapHandOffer' : (type as StateReason));
+  });
+
+  // 看牌：只广播公开的「看过没有」，不占回合
+  socket.on('game:look', () => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    if (!markLooked(room, data.playerId)) return;
+    broadcastState(room, 'look');
   });
 
   // 结算页直接发下一局
