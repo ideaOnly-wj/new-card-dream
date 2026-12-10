@@ -22,7 +22,8 @@ export function cardLabel(c: Card): string {
 }
 
 export function handTypeLabel(h: EvaluatedHand): string {
-  const r = rankLabel(h.ranks[0]);
+  const a23 = h.ranks[0] === 3 && h.ranks[1] === 2 && h.ranks[2] === 1;
+  const r = a23 ? 'A23' : rankLabel(h.ranks[0]);
   const names: Record<HandType, string> = {
     trips: `豹子 ${r}`,
     straightFlush: `同花顺 ${r}`,
@@ -33,16 +34,19 @@ export function handTypeLabel(h: EvaluatedHand): string {
   return names[h.type];
 }
 
-/** 两张已知牌能否用一张幻想牌凑成连续三点；返回幻想牌点数，不能则返回 null */
-function straightFantasy(a: number, b: number): number | null {
-  const diff = Math.abs(a - b);
-  if (diff === 2) return Math.min(a, b) + 1;
+/** 两张已知牌能否用一张幻想牌凑成顺子；返回 [幻想牌点数, 顺子最大点数]，不能则返回 null */
+function straightFantasy(a: number, b: number): [number, number] | null {
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  // A23 是最小的顺子：A 当 1 用，最大点数记为 3
+  if (hi === 14 && lo === 2) return [3, 3];
+  if (hi === 14 && lo === 3) return [2, 3];
+  const diff = hi - lo;
+  if (diff === 2) return [lo + 1, hi];
   if (diff === 1) {
-    const lo = Math.min(a, b);
-    const hi = Math.max(a, b);
     // 优先补成更大的顺子（5、6 补 7 成 5-6-7），K、A 无法再高才补 Q
-    if (hi < 14) return hi + 1;
-    return lo - 1;
+    if (hi < 14) return [hi + 1, hi + 1];
+    return [lo - 1, 14];
   }
   return null;
 }
@@ -72,11 +76,11 @@ export function evaluateHand(hole: Card, community: Card): EvaluatedHand {
   if (hole.s === community.s) {
     const f = straightFantasy(hole.r, community.r);
     if (f !== null) {
-      const high = Math.max(f, max);
+      const [fr, high] = f;
       return {
         hole,
         community,
-        fantasy: { r: f, s: hole.s },
+        fantasy: { r: fr, s: hole.s },
         type: 'straightFlush',
         ranks: [high, high - 1, high - 2],
       };
@@ -96,11 +100,11 @@ export function evaluateHand(hole: Card, community: Card): EvaluatedHand {
   // 不同花色 → 顺子（点数能连上）或对子
   const f = straightFantasy(hole.r, community.r);
   if (f !== null) {
-    const high = Math.max(f, max);
+    const [fr, high] = f;
     return {
       hole,
       community,
-      fantasy: { r: f, s: spareSuit },
+      fantasy: { r: fr, s: spareSuit },
       type: 'straight',
       ranks: [high, high - 1, high - 2],
     };

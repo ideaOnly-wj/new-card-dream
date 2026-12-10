@@ -35,7 +35,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
       <h2 class="rules__title">怎么玩</h2>
 
       <ol class="rules__list">
-        <li><b>牌型</b>豹子 &gt; 同花顺 &gt; 同花 &gt; 顺子 &gt; 对子。</li>
+        <li><b>牌型</b>豹子 &gt; 同花顺 &gt; 同花 &gt; 顺子 &gt; 对子；顺子中 QKA 最大、A23 最小。</li>
         <li>
           <b>幻想牌</b>系统按「手牌 + 底牌」自动补出最优的第三张，不是自己选，开牌时才亮。
         </li>

@@ -53,6 +53,21 @@ describe('幻想牌与牌型判定', () => {
     expect(evaluateHand(c(2, 's'), c(3, 'h')).ranks).toEqual([4, 3, 2]);
   });
 
+  it('A 与 2 / A 与 3 补成最小的顺子 A23', () => {
+    const h = evaluateHand(c(14, 's'), c(2, 'h'));
+    expect(h.type).toBe('straight');
+    expect(h.fantasy).toEqual({ r: 3, s: 'c' });
+    expect(h.ranks).toEqual([3, 2, 1]);
+    expect(evaluateHand(c(3, 'c'), c(14, 'd')).ranks).toEqual([3, 2, 1]);
+  });
+
+  it('A 与 2 同花补 3 成最小的同花顺', () => {
+    const h = evaluateHand(c(14, 'd'), c(2, 'd'));
+    expect(h.type).toBe('straightFlush');
+    expect(h.fantasy).toEqual({ r: 3, s: 'd' });
+    expect(h.ranks).toEqual([3, 2, 1]);
+  });
+
   it('其余情况凑对子，点数取较大的那张', () => {
     const h = evaluateHand(c(13, 's'), c(5, 'h'));
     expect(h.type).toBe('pair');
@@ -68,6 +83,8 @@ describe('幻想牌与牌型判定', () => {
   it('牌型名称可读', () => {
     expect(handTypeLabel(evaluateHand(c(9, 's'), c(9, 'h')))).toBe('豹子 9');
     expect(handTypeLabel(evaluateHand(c(2, 'h'), c(7, 'h')))).toBe('同花 A');
+    expect(handTypeLabel(evaluateHand(c(14, 's'), c(2, 'h')))).toBe('顺子 A23');
+    expect(handTypeLabel(evaluateHand(c(14, 'd'), c(2, 'd')))).toBe('同花顺 A23');
   });
 });
 
@@ -84,6 +101,16 @@ describe('牌型比较', () => {
     expect(compareHands(sf, flush)).toBeGreaterThan(0);
     expect(compareHands(flush, straight)).toBeGreaterThan(0);
     expect(compareHands(straight, pair)).toBeGreaterThan(0);
+  });
+
+  it('234 顺子大于 A23，QKA 仍为最大顺子', () => {
+    const a23 = evaluateHand(c(14, 's'), c(2, 'h'));
+    const s234 = evaluateHand(c(2, 's'), c(3, 'h'));
+    const qka = evaluateHand(c(13, 's'), c(14, 'h'));
+    expect(compareHands(s234, a23)).toBeGreaterThan(0);
+    expect(compareHands(qka, s234)).toBeGreaterThan(0);
+    // 顺子（含最小的 A23）仍大于对子 A
+    expect(compareHands(a23, evaluateHand(c(14, 'c'), c(5, 'h')))).toBeGreaterThan(0);
   });
 
   it('同牌型先比点数', () => {
