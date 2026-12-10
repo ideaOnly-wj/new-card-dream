@@ -3,6 +3,7 @@ import { Deck } from './engine/deck';
 import { compareHands, evaluateHand, handTypeLabel } from './engine/hand';
 import { settle } from './engine/score';
 import { Card, EvaluatedHand, GameConfig, HandType } from './engine/types';
+import { loadRounds, saveRound } from './adminDb';
 
 export type Phase = 'lobby' | 'playing' | 'result';
 export type ActionType = 'swapHand' | 'swapHandAccept' | 'swapCommunity' | 'pass';
@@ -61,8 +62,57 @@ export interface Room {
   turnDeadline: number | null;
   /** 第几局（发一次牌 +1），客户端用它累计今晚酒量，避免重复结算 */
   round: number;
+  /** 每局结算结果，供后台统计累计酒量；按局号去重，最多留 50 局 */
+  history: AdminRound[];
   createdAt: number;
   lastActivity: number;
+}
+
+/** 后台结算历史的一行：只留统计需要的字段 */
+export interface AdminRound {
+  roomId: string;
+  round: number;
+  at: number;
+  rows: Array<{ playerId: string; name: string; typeLabel: string; total: number }>;
+}
+
+/** 后台上帝视角：所有手牌、最优牌型与换牌记录都可见 */
+export interface AdminPlayer {
+  id: string;
+  name: string;
+  seat: number;
+  connected: boolean;
+  isBot: boolean;
+  spectating: boolean;
+  hole: Card | null;
+  best: { label: string; fantasy: Card } | null;
+  drinks: number;
+  swapHandCount: number;
+  swapCommunityCount: number;
+}
+
+export interface AdminRoom {
+  id: string;
+  phase: Phase;
+  round: number;
+  hostName: string;
+  dealerName: string;
+  currentName: string;
+  createdAt: number;
+  lastActivity: number;
+  config: GameConfig;
+  community: Card | null;
+  players: AdminPlayer[];
+  swapLog: SwapEntry[];
+  history: AdminRound[];
+}
+
+export interface AdminSnapshot {
+  at: number;
+  rooms: AdminRoom[];
+  /** 全部已结算局（含已关闭房间），供归档展示 */
+  history: AdminRound[];
+  totals: { rooms: number; players: number; rounds: number; cups: number };
 }
 
 export interface PlayerView {
@@ -288,6 +338,7 @@ export function createRoom(
     pendingSeat: null,
     turnDeadline: null,
     round: 0,
+    history: [],
     createdAt: Date.now(),
     lastActivity: Date.now(),
   };
@@ -692,6 +743,19 @@ function computeResult(room: Room): ResultPayload {
     };
   });
 
+  // 按局号去重：重连/加入重放结算不会重复记一局
+  if (room.history[room.history.length - 1]?.round !== room.round) {
+    const settled = rows.map((r) => ({
+      playerId: r.playerId,
+      name: r.name,
+      typeLabel: r.typeLabel,
+      total: r.total,
+    }));
+    room.history.push({ roomId: room.id, round: room.round, at: Date.now(), rows: settled });
+    if (room.history.length > 50) room.history.splice(0, room.history.length - 50);
+    saveRound(room.id, room.round, settled);
+  }
+
   return {
     roomId: room.id,
     base: room.config.base,
@@ -800,6 +864,66 @@ export function markConnected(
 
 export function removeRoom(roomId: string): void {
   rooms.delete(roomId);
+}
+
+/** 后台只读快照：遍历全部房间，摊开手牌与最优牌型（玩家视角看不到） */
+export function adminSnapshot(): AdminSnapshot {
+  const all = [...rooms.values()];
+  const saved = loadRounds();
+  const historyOf = (roomId: string): AdminRound[] => saved.filter((h) => h.roomId === roomId);
+  const view: AdminRoom[] = all.map((room) => ({
+    id: room.id,
+    phase: room.phase,
+    round: room.round,
+    hostName: findPlayer(room, room.hostId)?.name ?? '—',
+    dealerName: findPlayer(room, room.dealerId ?? '')?.name ?? '—',
+    currentName: findPlayer(room, room.currentPlayerId ?? '')?.name ?? '—',
+    createdAt: room.createdAt,
+    lastActivity: room.lastActivity,
+    config: room.config,
+    community: room.communityCard,
+    players: room.players.map((p) => {
+      const best =
+        p.holeCard && room.communityCard ? evaluateHand(p.holeCard, room.communityCard) : null;
+      return {
+        id: p.id,
+        name: p.name,
+        seat: p.seat,
+        connected: p.connected,
+        isBot: p.isBot,
+        spectating: p.spectating,
+        hole: p.holeCard,
+        best: best ? { label: handTypeLabel(best), fantasy: best.fantasy } : null,
+        drinks: p.drinks,
+        swapHandCount: p.swapHandCount,
+        swapCommunityCount: p.swapCommunityCount,
+      };
+    }),
+    swapLog: room.swapLog,
+    history: historyOf(room.id),
+  }));
+  // 已关闭房间的历史也计入总量
+  const cups = saved.reduce((s, h) => s + h.rows.reduce((x, row) => x + row.total, 0), 0);
+  return {
+    at: Date.now(),
+    rooms: view,
+    history: saved,
+    totals: {
+      rooms: view.length,
+      players: view.reduce((s, r) => s + r.players.filter((p) => !p.isBot).length, 0),
+      rounds: saved.length,
+      cups: Math.round(cups * 100) / 100,
+    },
+  };
+}
+
+/** 后台关房：返回被踢的 socket id，交给 index.ts 通知客户端并清定时器 */
+export function closeRoom(roomId: string): string[] {
+  const room = findRoom(roomId);
+  if (!room) return [];
+  const sockets = room.players.map((p) => p.socketId).filter((id): id is string => !!id);
+  removeRoom(roomId);
+  return sockets;
 }
 
 export function sweepRooms(maxIdleMs = 6 * 60 * 60 * 1000): void {

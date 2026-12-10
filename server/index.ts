@@ -4,12 +4,27 @@ import http from 'node:http';
 import express from 'express';
 import { Server } from 'socket.io';
 import QRCode from 'qrcode';
+import { changePassword } from './adminDb';
+import {
+  checkLogin,
+  clearFailures,
+  clientIp,
+  ensureAdmin,
+  issueSession,
+  lockRemaining,
+  noteFailure,
+  readToken,
+  requireAdmin,
+  revokeSession,
+} from './adminAuth';
 import {
   addBot,
   applyAction,
   addChat,
+  adminSnapshot,
   botAction,
   buildState,
+  closeRoom,
   createRoom,
   findPlayer,
   findRoom,
@@ -45,6 +60,64 @@ const clientDir = path.resolve(__dirname, '../dist-client');
 
 app.get('/healthz', (_req, res) => {
   res.json({ ok: true, at: Date.now() });
+});
+
+// 后台鉴权：账号密码在 SQLite（data/admin.db），登录发 HttpOnly cookie
+ensureAdmin();
+app.use(express.json());
+app.post('/api/admin/login', (req, res) => {
+  const ip = clientIp(req);
+  const wait = lockRemaining(ip);
+  if (wait > 0) {
+    res.status(429).json({ error: `尝试次数太多，${Math.ceil(wait / 60000)} 分钟后再试` });
+    return;
+  }
+  const { user, password } = req.body ?? {};
+  if (!checkLogin(user, password)) {
+    noteFailure(ip);
+    res.status(401).json({ error: '账号或密码不对' });
+    return;
+  }
+  clearFailures(ip);
+  const { cookie } = issueSession();
+  res.setHeader('Set-Cookie', cookie);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  revokeSession(readToken(req));
+  res.setHeader('Set-Cookie', 'admin_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0');
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/password', requireAdmin, (req, res) => {
+  const { oldPassword, newPassword } = req.body ?? {};
+  if (!changePassword(oldPassword, newPassword)) {
+    res.status(400).json({ error: '旧密码不对，或新密码需 4-64 位' });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+// 后台看板：只读快照，含上帝视角手牌；关房要先通知客户端再清定时器
+app.get('/api/admin/snapshot', requireAdmin, (_req, res) => {
+  res.json(adminSnapshot());
+});
+
+app.post('/api/admin/close/:id', requireAdmin, (req, res) => {
+  const sockets = closeRoom(req.params.id);
+  for (const id of sockets) {
+    io.to(id).emit('room:kicked', { message: '房间已被后台关闭' });
+    const bind = io.sockets.sockets.get(id)?.data as SocketBinding | undefined;
+    if (bind) {
+      bind.roomId = undefined;
+      bind.playerId = undefined;
+    }
+  }
+  const roomId = req.params.id;
+  clearBotTimer(roomId);
+  clearTurnTimer(roomId);
+  res.json({ ok: true });
 });
 
 if (fs.existsSync(clientDir)) {

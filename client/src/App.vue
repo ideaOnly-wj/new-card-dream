@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdminScreen from './components/AdminScreen.vue';
 import EntryScreen from './components/EntryScreen.vue';
 import LeaveConfirm from './components/LeaveConfirm.vue';
 import LobbyScreen from './components/LobbyScreen.vue';
@@ -9,10 +10,15 @@ import ShowdownOverlay from './components/ShowdownOverlay.vue';
 import TableScreen from './components/TableScreen.vue';
 import ThemeSheet from './components/ThemeSheet.vue';
 import { finishShowdown, S } from './store';
+
+/** 独立后台入口：/admin，不占玩家座位，不走 socket */
+const isAdmin = location.pathname.replace(/\/$/, '') === '/admin';
 </script>
 
 <template>
   <div class="app">
+    <AdminScreen v-if="isAdmin" />
+    <template v-else>
     <!-- 个人设置：所有页面共用的固定入口 -->
     <button type="button" class="settingsfab" aria-label="个人设置" @click="S.profileOpen = true">设</button>
 
@@ -29,6 +35,8 @@ import { finishShowdown, S } from './store';
 
     <div class="conn" :class="{ 'is-on': S.reconnecting }">重连中…</div>
     <div class="toast" :class="{ show: !!S.toast }" role="status" aria-live="polite">{{ S.toast }}</div>
+
+    </template>
 
     <div class="rotate">
       <span>请竖屏使用</span>

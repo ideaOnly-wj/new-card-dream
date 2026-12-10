@@ -813,12 +813,12 @@ onBeforeUnmount(() => {
 
     <div class="table-center">
       <div class="community" :class="{ 'is-tension': commTension }">
-        <span class="community__label">底牌</span>
         <div class="community__card">
           <span class="community__focus" aria-hidden="true"></span>
           <PlayingCard
             :card="commDisplayOld ? S.lastCommunity : S.community"
             size="community"
+            corner-label="底牌"
             class="community-card"
             :class="{
               'flip-away': commPhase === 'out',

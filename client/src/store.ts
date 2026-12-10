@@ -536,5 +536,8 @@ export function restoreSession(): void {
   }
 }
 
-restoreSession();
-socket.connect();
+/** 后台看板不占座位：/admin 下不恢复会话、不连 socket */
+if (location.pathname.replace(/\/$/, '') !== '/admin') {
+  restoreSession();
+  socket.connect();
+}

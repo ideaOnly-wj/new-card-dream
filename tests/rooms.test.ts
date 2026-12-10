@@ -1,12 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import os from 'node:os';
+import path from 'node:path';
 import { evaluateHand, handTypeLabel } from '../server/engine/hand';
-import {
+
+// 结算会写 SQLite，测试用独立临时库，避免污染真实 data/admin.db
+vi.stubEnv('ADMIN_DB_PATH', path.join(os.tmpdir(), `card-dream-rooms-${process.pid}.db`));
+
+const {
   addBot,
   addChat,
+  adminSnapshot,
   applyAction,
   botAction,
   buildState,
   CHAT_MAX,
+  closeRoom,
   createRoom,
   findPlayer,
   findRoom,
@@ -22,7 +30,7 @@ import {
   setConfig,
   startGame,
   updateProfile,
-} from '../server/rooms';
+} = await import('../server/rooms');
 
 function add(roomId: string, name: string) {
   const r = joinRoom(roomId, name);
@@ -648,5 +656,31 @@ describe('群聊', () => {
     const { room } = createRoom('A');
     expect(addChat(room, 'nobody', 'hi')).toBeNull();
     expect(room.chat).toHaveLength(0);
+  });
+});
+
+describe('后台看板', () => {
+  it('快照摊开手牌与最优牌型，结算历史按局去重', () => {
+    const { room, player: host } = createRoom('后台主');
+    const b = add(room.id, '乙');
+    startGame(room, host.id);
+
+    const snap = adminSnapshot();
+    const view = snap.rooms.find((r) => r.id === room.id)!;
+    expect(view.players).toHaveLength(2);
+    expect(view.players[0].hole).toEqual(host.holeCard);
+    expect(view.players[0].best?.fantasy).toBeTruthy();
+    expect(view.community).toEqual(room.communityCard);
+    expect(snap.totals.players).toBeGreaterThanOrEqual(2);
+
+    applyAction(room, b.id, 'pass');
+    applyAction(room, host.id, 'pass');
+    expect(room.phase).toBe('result');
+    getResult(room);
+    getResult(room); // 重放不重复记一局
+    expect(adminSnapshot().rooms.find((r) => r.id === room.id)!.history).toHaveLength(1);
+
+    closeRoom(room.id);
+    expect(findRoom(room.id)).toBeUndefined();
   });
 });

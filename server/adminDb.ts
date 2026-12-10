@@ -1,0 +1,104 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import Database from 'better-sqlite3';
+
+/** 与 AdminRound 同形，独立定义避免循环依赖 */
+type ResultRow = { playerId: string; name: string; typeLabel: string; total: number };
+
+/** 单文件 SQLite，放在项目根的 data/ 下，服务重启后账号与历史都还在 */
+const DB_PATH = process.env.ADMIN_DB_PATH || path.resolve(process.cwd(), 'data', 'admin.db');
+const dir = path.dirname(DB_PATH);
+if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+const db = new Database(DB_PATH);
+db.pragma('journal_mode = WAL');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS admins (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    username TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    hash TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS rounds (
+    room_id TEXT NOT NULL,
+    round INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    rows TEXT NOT NULL,
+    PRIMARY KEY (room_id, round)
+  );
+`);
+
+interface AdminRow {
+  username: string;
+  salt: string;
+  hash: string;
+}
+
+/** 密码用 scrypt + 随机盐存哈希，库里不落明文 */
+export function setAdmin(user: string, password: string): void {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, 32).toString('hex');
+  db.prepare('INSERT OR REPLACE INTO admins (id, username, salt, hash) VALUES (1, ?, ?, ?)').run(
+    user,
+    salt.toString('hex'),
+    hash
+  );
+}
+
+export function hasAdmin(): boolean {
+  return !!db.prepare('SELECT 1 FROM admins WHERE id = 1').get();
+}
+
+/** 校验旧密码通过后写入新哈希；用户名保持不变 */
+export function changePassword(oldPassword: unknown, newPassword: unknown): boolean {
+  const row = db.prepare('SELECT username, salt, hash FROM admins WHERE id = 1').get() as
+    | AdminRow
+    | undefined;
+  if (!row) return false;
+  const salt = Buffer.from(row.salt, 'hex');
+  const old = scryptSync(String(oldPassword ?? ''), salt, 32);
+  const expected = Buffer.from(row.hash, 'hex');
+  if (old.length !== expected.length || !timingSafeEqual(old, expected)) return false;
+  const next = String(newPassword ?? '').trim();
+  if (next.length < 4 || next.length > 64) return false;
+  setAdmin(row.username, next);
+  return true;
+}
+
+/** 定长安全比对：账号与密码都要过哈希，避免按字符猜 */
+export function checkAdmin(user: unknown, password: unknown): boolean {
+  const row = db.prepare('SELECT username, salt, hash FROM admins WHERE id = 1').get() as
+    | AdminRow
+    | undefined;
+  if (!row) return false;
+  const u = Buffer.from(String(user ?? ''));
+  const expectedU = Buffer.from(row.username);
+  if (u.length !== expectedU.length || !timingSafeEqual(u, expectedU)) return false;
+  const salt = Buffer.from(row.salt, 'hex');
+  const hash = scryptSync(String(password ?? ''), salt, 32);
+  const expected = Buffer.from(row.hash, 'hex');
+  return hash.length === expected.length && timingSafeEqual(hash, expected);
+}
+
+/** 结算落库：同一局重复调用不覆盖，保持首次结算时间 */
+export function saveRound(roomId: string, round: number, rows: ResultRow[]): void {
+  db.prepare(
+    'INSERT OR IGNORE INTO rounds (room_id, round, at, rows) VALUES (?, ?, ?, ?)'
+  ).run(roomId, round, Date.now(), JSON.stringify(rows));
+}
+
+export function loadRounds(): Array<{ roomId: string; round: number; at: number; rows: ResultRow[] }> {
+  const rows = db.prepare('SELECT room_id, round, at, rows FROM rounds ORDER BY at, round').all() as Array<{
+    room_id: string;
+    round: number;
+    at: number;
+    rows: string;
+  }>;
+  return rows.map((r) => ({
+    round: r.round,
+    at: r.at,
+    rows: JSON.parse(r.rows) as ResultRow[],
+    roomId: r.room_id,
+  }));
+}

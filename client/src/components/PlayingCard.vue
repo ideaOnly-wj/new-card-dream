@@ -11,8 +11,10 @@ const props = withDefaults(
     hidden?: boolean;
     /** 幻想牌：全息卡面 + 角标，和普通牌区分开 */
     fantasy?: boolean;
+    /** 右上角角标文字 */
+    cornerLabel?: string;
   }>(),
-  { card: null, size: 'hand', back: false, hidden: false, fantasy: false }
+  { card: null, size: 'hand', back: false, hidden: false, fantasy: false, cornerLabel: '' }
 );
 
 const showFront = computed(() => !props.back && !!props.card);
@@ -33,6 +35,7 @@ const label = computed(() =>
     :aria-label="showFront ? label : undefined"
     :aria-hidden="showFront ? undefined : true"
   >
+    <span v-if="cornerLabel" class="card__ghost">{{ cornerLabel }}</span>
     <template v-if="showFront">
       <span v-if="fantasy" class="card__ghost" aria-hidden="true">幻</span>
       <span class="card__corner card__corner--tl">

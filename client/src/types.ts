@@ -119,3 +119,49 @@ export interface ResultPayload {
   /** 第几局，客户端按它累计今晚酒量，避免同一局重复下发时加两遍 */
   round: number;
 }
+
+/** 后台只读看板 DTO：与 server/rooms.ts 的 adminSnapshot 对应 */
+export interface AdminRound {
+  roomId: string;
+  round: number;
+  at: number;
+  rows: Array<{ playerId: string; name: string; typeLabel: string; total: number }>;
+}
+
+export interface AdminPlayer {
+  id: string;
+  name: string;
+  seat: number;
+  connected: boolean;
+  isBot: boolean;
+  spectating: boolean;
+  hole: Card | null;
+  best: { label: string; fantasy: Card } | null;
+  drinks: number;
+  swapHandCount: number;
+  swapCommunityCount: number;
+}
+
+export interface AdminRoom {
+  id: string;
+  phase: Phase;
+  round: number;
+  hostName: string;
+  dealerName: string;
+  currentName: string;
+  createdAt: number;
+  lastActivity: number;
+  config: GameConfig;
+  community: Card | null;
+  players: AdminPlayer[];
+  swapLog: SwapEntry[];
+  history: AdminRound[];
+}
+
+export interface AdminSnapshot {
+  at: number;
+  rooms: AdminRoom[];
+  /** 全部已结算局（含已关闭房间），前端据此展示归档 */
+  history: AdminRound[];
+  totals: { rooms: number; players: number; rounds: number; cups: number };
+}

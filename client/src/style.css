@@ -936,12 +936,6 @@ body {
   pointer-events: none;
 }
 .community { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.community__label {
-  font-size: 10px;
-  letter-spacing: .16em;
-  text-transform: uppercase;
-  color: var(--gold);
-}
 .community__callout {
   padding: 3px 10px;
   font-size: 10.5px;
@@ -953,7 +947,7 @@ body {
   animation: calloutIn .25s ease both;
 }
 .community__callout[hidden] { display: none; }
-.community.is-tension .community__label { animation: labelPulse .9s ease-in-out infinite; }
+.community.is-tension .card__ghost { animation: labelPulse .9s ease-in-out infinite; }
 .community__card { position: relative; line-height: 0; perspective: 900px; }
 .community__focus {
   position: absolute;
@@ -1433,8 +1427,7 @@ body {
     0 0 26px rgba(232, 193, 105, .2);
 }
 .card--seat { --w: 28px; --fs: 12px; }
-.card--seat .card__watermark,
-.card--seat .card__corner--br { display: none; }
+.card--seat .card__watermark { display: none; }
 .card--result { --w: 30px; --fs: 12px; }
 .card--result .card__watermark { display: none; }
 .card--demo { --w: 54px; --fs: 20px; }
@@ -2822,3 +2815,62 @@ body {
   .rotate span { font-size: 18px; letter-spacing: .1em; }
   .rotate small { font-size: 12px; color: var(--muted); }
 }
+
+/* ---------- 后台看板 /admin ---------- */
+.screen--admin { gap: 12px; padding: calc(16px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)); overflow-y: auto; }
+.admin__head { display: flex; align-items: center; justify-content: space-between; }
+.admin__head h1 { margin: 0; font-size: 20px; color: var(--gold); letter-spacing: .06em; }
+.admin__error { margin: 0; padding: 10px; border-radius: 10px; background: rgba(211, 47, 47, .12); color: #ff9a9a; font-size: 12px; text-align: center; }
+.admin__summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.admin__summary > div { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 2px; border: 1px solid rgba(232, 193, 105, .22); border-radius: 12px; background: var(--felt-card); }
+.admin__summary b { font-size: 17px; color: var(--gold); font-variant-numeric: tabular-nums; }
+.admin__summary span { font-size: 10px; color: var(--muted); }
+.admin__empty { margin: 30px 0; font-size: 13px; color: var(--muted); text-align: center; }
+.admin__room { border: 1px solid rgba(232, 193, 105, .22); border-radius: 14px; background: var(--felt-card); overflow: hidden; }
+.admin__roomhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; cursor: pointer; }
+.admin__roomtitle { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.admin__roomtitle > b { font-size: 16px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.admin__tag { padding: 2px 7px; border-radius: 20px; font-size: 10px; background: rgba(255, 255, 255, .08); color: var(--muted); }
+.admin__tag.is-playing { background: rgba(232, 193, 105, .16); color: var(--gold); }
+.admin__tag.is-result { background: rgba(90, 200, 140, .16); color: #7fd6a8; }
+.admin__meta { font-size: 11px; color: var(--muted); }
+.admin__chevron { font-size: 11px; color: var(--gold-deep); white-space: nowrap; }
+.admin__room > header + * { border-top: 1px solid rgba(255, 255, 255, .07); }
+.admin__line { margin: 0; padding: 8px 12px; font-size: 11px; line-height: 1.6; color: var(--muted); }
+.admin__line b { color: var(--ink); }
+.admin__sectiontitle { margin: 4px 12px; padding-top: 8px; font-size: 11px; color: var(--gold-deep); letter-spacing: .04em; }
+.admin__players { margin: 0; padding: 0 12px 6px; list-style: none; }
+.admin__player { display: grid; grid-template-columns: 20px 1fr auto; grid-template-areas: 'seat who cards' 'seat best cards' 'seat stats stats'; align-items: center; column-gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, .05); }
+.admin__player:last-child { border-bottom: 0; }
+.admin__seat { grid-area: seat; align-self: start; margin-top: 5px; font-size: 12px; color: var(--gold-deep); }
+.admin__who { grid-area: who; display: flex; align-items: center; gap: 6px; }
+.admin__who b { font-size: 13px; color: var(--ink); }
+.admin__who small { font-size: 10px; color: var(--muted); }
+.admin__cards { grid-area: cards; display: flex; gap: 4px; }
+.admin__best { grid-area: best; font-size: 11px; color: var(--gold); }
+.admin__stats { grid-area: stats; margin-top: 4px; font-size: 10px; color: var(--muted); }
+.admin__log { margin: 0; padding: 4px 22px 8px; list-style: disc; }
+.admin__log li { padding: 2px 0; font-size: 11px; line-height: 1.5; color: var(--muted); }
+.admin__log b { color: var(--gold); }
+.admin__close { margin: 8px 12px 12px; width: calc(100% - 24px); color: #ff9a9a; }
+.admin__foot { margin: 4px 0 0; font-size: 10px; color: var(--muted); text-align: center; }
+
+/* 后台登录 */
+.admin__login { display: flex; flex-direction: column; gap: 14px; padding: 12vh 6px 0; }
+.admin__login h1 { margin: 0 0 10px; font-size: 20px; color: var(--gold); text-align: center; letter-spacing: .06em; }
+.admin__login .field { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 14px; border: 1px solid rgba(232, 193, 105, .25); border-radius: 12px; background: var(--felt-card); }
+.admin__login .field span { flex: 0 0 38px; font-size: 12px; color: var(--muted); }
+.admin__login .field input { flex: 1; width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; outline: none; }
+.admin__login .btn { margin-top: 4px; }
+.admin__actions { display: flex; gap: 6px; }
+.admin__archive-title { margin: 4px 2px; }
+
+/* 后台改密弹层 */
+.admin__sheet { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .6); }
+.admin__sheetbox { width: 100%; display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid rgba(232, 193, 105, .25); border-radius: 16px; background: var(--felt-card); }
+.admin__sheetbox h2 { margin: 0 0 4px; font-size: 17px; color: var(--gold); text-align: center; }
+.admin__sheetbox .field { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; border: 1px solid rgba(232, 193, 105, .22); border-radius: 10px; }
+.admin__sheetbox .field span { flex: 0 0 48px; font-size: 12px; color: var(--muted); }
+.admin__sheetbox .field input { flex: 1; width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; outline: none; }
+.admin__sheetactions { display: flex; gap: 8px; }
+.admin__sheetactions .btn { flex: 1; }
