@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
 import PlayingCard from './PlayingCard.vue';
-import { createRoom, joinRoom, S, THEME_LABEL, toast } from '../store';
+import { createRoom, joinRoom, randomNickname, S, THEME_LABEL, toast } from '../store';
 import { Card } from '../types';
 
 const name = ref(S.name || '阿伟');
@@ -29,21 +29,8 @@ const demo: Array<[string, Card]> = [
   ['幻想牌', { r: 14, s: 'c' }],
 ];
 
-const NICKNAMES = [
-  '阿伟', '靓仔', '铁柱', '翠花', '二狗', '狗剩', '大聪明', '老六',
-  '酒神', '赌圣', '豹子头', '同花顺', '至尊宝', '黑桃K', '红桃A',
-  '摆烂王', '干饭人', '摸鱼达人', '散财童子', '逢赌必赢', '再来一瓶',
-  '酒蒙子', '千杯不醉', '一杯倒', '醉酒当歌', '醉拳大师', '深夜酒鬼',
-  '牌桌战神', '诈唬之王', '稳如老狗', '赌神发哥', '梭哈侠', '豹子专业户',
-  '三分醉意', '对子先生', '顺子小姐', '同花顺子', '清一色', '杠上开花',
-  '哈哈哈', '笑面虎', '铁公鸡', '小气鬼', '大冤种', '带孝子',
-  '全村希望', '气质拿捏', '人气王', '显眼包', '社牛症', '搞笑男',
-  '困得要命', '熬夜冠军', '起床困难户', '脑袋空空', '发呆大师', '走神达人',
-  '退休干部', '佛系青年', '与世无争', '养生达人', '保温杯泡枸杞',
-];
-
 function randomName(): void {
-  name.value = NICKNAMES[Math.floor(Math.random() * NICKNAMES.length)];
+  name.value = randomNickname(name.value);
 }
 
 function cleanName(): string {

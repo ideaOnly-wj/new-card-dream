@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { BUBBLE_STYLES, bubbleClass } from '../bubbles';
 import { Sound } from '../sound';
-import { S, playerById, saveProfile, setSound, toast } from '../store';
+import { randomNickname, S, playerById, saveProfile, setSound, toast } from '../store';
 
 const emit = defineEmits<{ (e: 'close'): void }>();
 const on = ref(false);
@@ -55,6 +55,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
       <label class="profile__field">
         <span>昵称</span>
         <input v-model="name" type="text" maxlength="8" placeholder="最多 8 个字" />
+        <button
+          type="button"
+          class="btn btn--ghost btn--sm field__random"
+          @click="name = randomNickname(name)"
+        >
+          🎲 随机
+        </button>
       </label>
 
       <p class="profile__label">气泡样式</p>

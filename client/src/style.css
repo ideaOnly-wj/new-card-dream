@@ -985,8 +985,8 @@ body {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: 7px;
+  padding: 9px;
   border-radius: 18px;
   background: rgba(var(--wash-rgb), .72);
   border: 1px solid rgba(255, 255, 255, .07);
@@ -1071,8 +1071,8 @@ body {
 }
 .sleeve {
   position: relative;
-  width: 68px;
-  height: 95px;
+  width: 60px;
+  height: 84px;
   flex: none;
   padding: 0;
   border: 0;
@@ -1327,7 +1327,7 @@ body {
 .buttons { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 8px; flex: 1; min-width: 0; }
 .act {
   font-family: inherit;
-  min-height: 58px;
+  min-height: 48px;
   padding: 8px 4px;
   display: flex;
   flex-direction: column;
@@ -2379,11 +2379,11 @@ body {
   .scratch .card { --fs: 58px; }
   .viewer__stage,
   .ritual__stage { gap: 14px; }
-  .sleeve { width: 58px; height: 81px; }
+  .sleeve { width: 54px; height: 76px; }
   .peek { width: 80px; bottom: calc(100% + 14px); }
   .peek .card { --fs: 28px; }
   .seat { min-height: 50px; }
-  .actionbar { padding: 10px; gap: 8px; }
+  .actionbar { padding: 8px; gap: 6px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

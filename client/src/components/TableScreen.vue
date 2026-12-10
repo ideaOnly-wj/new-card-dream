@@ -93,7 +93,10 @@ const turnText = computed(() => {
   if (dealing.value) return '发牌中…';
   if (busy.value === 'swapHand') return '搓牌中…';
   if (busy.value === 'swapCommunity') return '换底牌…';
-  if (isMyTurn()) return S.pending ? '确认换牌中…' : '轮到你说话 · 换牌后仍要点「过」';
+  if (isMyTurn()) {
+    if (S.pending === 'pass') return '确认开牌中…';
+    return S.pending ? '确认换牌中…' : '轮到你说话 · 换牌后仍要点「过」';
+  }
   const p = currentPlayer.value;
   return p ? `轮到 ${p.name} 说话` : '等待开牌';
 });
@@ -110,10 +113,13 @@ const handHint = computed(() => {
 
 const confirmInfo = computed(() => {
   if (!S.pending) return null;
+  if (S.pending === 'pass') {
+    return { text: '这一过将直接开牌，确定吗？', okText: '确认开牌' };
+  }
   const mult = S.pending === 'swapHand' ? S.config.swapHandUnits : S.config.swapCommunityUnits;
   const label = S.pending === 'swapHand' ? '换手牌' : '换底牌';
   const okText = S.pending === 'swapHand' ? '抽一张新牌' : `确认${label}`;
-  return { label, mult, okText, cupsText: cups(S.config.base * mult) };
+  return { text: `${label} · 喝 ${mult} 份（${cups(S.config.base * mult)} 杯）`, okText };
 });
 
 const seatMeta = (p: { drinks: number; passed: boolean; swapHandCount: number; swapCommunityCount: number }) => {
@@ -264,6 +270,12 @@ function requestAct(type: 'pass' | 'swapHand' | 'swapCommunity'): void {
   if (!canAct.value) return;
   Sound.init();
   if (type === 'pass') {
+    // 这一过刚好凑满一圈就直接开牌，先确认避免误触
+    if (S.passStreak + 1 >= playingCount.value) {
+      S.pending = 'pass';
+      Sound.tick(1);
+      return;
+    }
     Sound.pass();
     haptic(8);
     act('pass');
@@ -278,6 +290,10 @@ function confirmOk(): void {
   if (!t) return;
   S.pending = null;
   Sound.init();
+  if (t === 'pass') {
+    Sound.pass();
+    haptic(8);
+  }
   act(t);
 }
 
@@ -301,6 +317,7 @@ watch(
   () => isMyTurn() && !dealing.value,
   (mine, was) => {
     if (mine && !was) alertTurn();
+    else if (!mine && S.pending === 'pass') S.pending = null;
   }
 );
 
@@ -857,7 +874,7 @@ onBeforeUnmount(() => {
 
       <div v-if="confirmInfo" class="confirm">
         <div class="confirm__text">
-          <b>{{ confirmInfo.label }} · 喝 {{ confirmInfo.mult }} 份（{{ confirmInfo.cupsText }} 杯）</b>
+          <b>{{ confirmInfo.text }}</b>
         </div>
         <button type="button" @click="confirmCancel">再想想</button>
         <button type="button" class="ok" @click="confirmOk">{{ confirmInfo.okText }}</button>

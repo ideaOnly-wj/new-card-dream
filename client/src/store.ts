@@ -124,7 +124,7 @@ export const S = reactive({
   result: null as ResultPayload | null,
   showdown: false,
 
-  pending: null as null | 'swapHand' | 'swapCommunity',
+  pending: null as null | 'swapHand' | 'swapCommunity' | 'pass',
   offeredCard: null as Card | null,
   myBest: null as { label: string; fantasy: Card } | null,
   handUnseen: false,
@@ -438,6 +438,26 @@ export function loadChat(): void {
   socket.emit('chat:history', (list: ChatMsg[]) => {
     S.chat = Array.isArray(list) ? list : [];
   });
+}
+
+/** 随机昵称池：进房页和个人设置共用 */
+const NICKNAMES = [
+  '阿伟', '靓仔', '铁柱', '翠花', '二狗', '狗剩', '大聪明', '老六',
+  '酒神', '赌圣', '豹子头', '同花顺', '至尊宝', '黑桃K', '红桃A',
+  '摆烂王', '干饭人', '摸鱼达人', '散财童子', '逢赌必赢', '再来一瓶',
+  '酒蒙子', '千杯不醉', '一杯倒', '醉酒当歌', '醉拳大师', '深夜酒鬼',
+  '牌桌战神', '诈唬之王', '稳如老狗', '赌神发哥', '梭哈侠', '豹子专业户',
+  '三分醉意', '对子先生', '顺子小姐', '同花顺子', '清一色', '杠上开花',
+  '哈哈哈', '笑面虎', '铁公鸡', '小气鬼', '大冤种', '带孝子',
+  '全村希望', '气质拿捏', '人气王', '显眼包', '社牛症', '搞笑男',
+  '困得要命', '熬夜冠军', '起床困难户', '脑袋空空', '发呆大师', '走神达人',
+  '退休干部', '佛系青年', '与世无争', '养生达人', '保温杯泡枸杞',
+];
+
+/** 随机昵称：连点不会抽到当前这个，免得看着像没反应 */
+export function randomNickname(current = ''): string {
+  const pool = NICKNAMES.filter((n) => n !== current);
+  return pool[Math.floor(Math.random() * pool.length)] ?? NICKNAMES[0];
 }
 
 /** 改昵称 + 个性化气泡：名字存本地，气泡跟着玩家走，同桌都能看到 */
