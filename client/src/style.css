@@ -154,6 +154,8 @@ body {
   width: 100%;
   max-width: 430px;
   height: var(--app-h, 100dvh);
+  /* 键盘把可视视口整体上推时，跟着下移，别让整页被顶出屏幕 */
+  transform: translateY(var(--app-top, 0px));
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -736,6 +738,18 @@ body {
     radial-gradient(circle at 50% 42%, rgba(255, 255, 255, .05), transparent 62%),
     radial-gradient(circle at 50% 50%, transparent 52%, rgba(0, 0, 0, .42) 100%);
 }
+/* 键盘弹起时可视高度骤减：收起座位区（绝对定位的座位会压到操作区）和快捷短语，
+   并允许整屏滚动，保证聊天输入条始终能滚进视野 */
+:root[data-kb] .screen--table {
+  gap: 6px;
+  overflow-y: auto;
+}
+:root[data-kb] .screen--table .table-felt,
+:root[data-kb] .screen--table .quickphrases,
+:root[data-kb] .screen--table .sidebtn { display: none; }
+/* 收起座位区后如果还有余量，把操作卡（含聊天输入条）压到键盘上方 */
+:root[data-kb] .screen--table .actionbar { margin-top: auto; }
+
 .tabletop {
   display: flex;
   align-items: center;
