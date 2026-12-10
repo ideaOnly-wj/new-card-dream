@@ -95,7 +95,7 @@ function breakdown(r: ResultRow): string {
           <span class="seat__main">
             <span class="seat__order">{{ r.seat }}</span>
             <span class="seat__avatar" aria-hidden="true">{{ animalOf(r.playerId) }}</span>
-            <PlayingCard :card="r.hole" size="seat" class="seat-card" />
+            <PlayingCard :card="r.hole" size="seat" corner-label="手" class="seat-card" />
           </span>
           <span class="seat__meta">
             <span class="seat__name" :title="r.name">{{ r.name }}</span>
@@ -108,8 +108,7 @@ function breakdown(r: ResultRow): string {
         </li>
       </ul>
       <div class="result__center">
-        <span class="result__center-label">底牌</span>
-        <PlayingCard :card="res.communityCard" size="seat" class="result__community" />
+        <PlayingCard :card="res.communityCard" size="seat" corner-label="底" class="result__community" />
       </div>
     </div>
 
@@ -131,11 +130,11 @@ function breakdown(r: ResultRow): string {
         </div>
         <div class="row__cards">
           <div class="cell">
-            <PlayingCard :card="r.hole" size="result" />
+            <PlayingCard :card="r.hole" size="result" corner-label="手" />
             <span class="cell__label">手牌</span>
           </div>
           <div class="cell">
-            <PlayingCard :card="r.community" size="result" />
+            <PlayingCard :card="r.community" size="result" corner-label="底" />
             <span class="cell__label">底牌</span>
           </div>
           <div class="cell cell--fantasy">

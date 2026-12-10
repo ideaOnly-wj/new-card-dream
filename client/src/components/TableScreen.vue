@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { animalOf, cardName, cups } from '../cards';
 import { REDUCE, Sound, haptic } from '../sound';
 import { useSeatFelt } from '../useSeatFelt';
-import { CHAT_MAX, S, act, askLeave, cheer, isMyTurn, playerById, sendChat, toast } from '../store';
+import { CHAT_MAX, S, act, askLeave, isMyTurn, playerById, sendChat, toast } from '../store';
 import { Card } from '../types';
 import { bubbleClass } from '../bubbles';
 import CardViewer from './CardViewer.vue';
@@ -122,12 +122,12 @@ const confirmInfo = computed(() => {
   return { text: `${label} · 喝 ${mult} 份（${cups(S.config.base * mult)} 杯）`, okText };
 });
 
-const seatMeta = (p: { drinks: number; passed: boolean; swapHandCount: number; swapCommunityCount: number }) => {
-  const bits = [`${cups(p.drinks)} 杯`];
-  const swaps = p.swapHandCount + p.swapCommunityCount;
-  if (swaps > 0) bits.push(`换牌×${swaps}`);
-  else if (p.passed) bits.push('已过');
-  return bits.join(' · ');
+/** 座位第二行：本轮杯数 + 换手/换底分开计数，别把「给全场换底」和「给自己换手」混成一个数 */
+const seatMeta = (p: { drinks: number; swapHandCount: number; swapCommunityCount: number }) => {
+  const bits = [`${cups(p.drinks)}杯`];
+  if (p.swapHandCount > 0) bits.push(`换手${p.swapHandCount}`);
+  if (p.swapCommunityCount > 0) bits.push(`换底${p.swapCommunityCount}`);
+  return bits.join(' ');
 };
 
 /** 围桌第一视角：自己固定在下方正中，其余按顺时针绕椭圆依次而坐 */
@@ -177,27 +177,38 @@ watch(
   { flush: 'post' }
 );
 
-/* 局内气泡：每个座位牌上冒一句「这局最近干了什么」，几秒后自己消失。
-   没消失前又说一句就往上叠一条，不覆盖前一句 */
-const bubbles = ref<Record<string, { id: number; text: string }[]>>({});
+/* 局内气泡：事件（换牌）和聊天共用一条栈，但同一个 key 只留最新一条，
+   免得连点把气泡堆起来盖住牌桌；聊天只露前 24 字，全文在聊天记录里 */
+type BubbleKind = 'event' | 'chat';
+type Bubble = { id: number; text: string; kind: BubbleKind; key: string };
+const bubbles = ref<Record<string, Bubble[]>>({});
 const sayTimers = new Map<number, number>();
 let bubbleSeq = 0;
 const BUBBLE_KEEP = 3;
-let seatSnap = new Map<string, { passed: boolean; hand: number; comm: number }>();
+const CHAT_PREVIEW = 24;
+let seatSnap = new Map<string, { hand: number; comm: number }>();
 
-function say(who: string, text: string): void {
-  const entry = { id: (bubbleSeq += 1), text };
-  bubbles.value = { ...bubbles.value, [who]: [...(bubbles.value[who] ?? []), entry].slice(-BUBBLE_KEEP) };
+function say(who: string, text: string, kind: BubbleKind = 'event', key = ''): void {
+  const rest = (bubbles.value[who] ?? []).filter((b) => !key || b.key !== key);
+  const chars = Array.from(text);
+  const shown =
+    kind === 'chat' && chars.length > CHAT_PREVIEW ? `${chars.slice(0, CHAT_PREVIEW).join('')}…` : text;
+  const entry = { id: (bubbleSeq += 1), text: shown, kind, key };
+  bubbles.value = { ...bubbles.value, [who]: [...rest, entry].slice(-BUBBLE_KEEP) };
   sayTimers.set(
     entry.id,
-    window.setTimeout(() => {
-      sayTimers.delete(entry.id);
-      const rest = (bubbles.value[who] ?? []).filter((b) => b.id !== entry.id);
-      const next = { ...bubbles.value };
-      if (rest.length) next[who] = rest;
-      else delete next[who];
-      bubbles.value = next;
-    }, 2600)
+    window.setTimeout(
+      () => {
+        sayTimers.delete(entry.id);
+        const left = (bubbles.value[who] ?? []).filter((b) => b.id !== entry.id);
+        const next = { ...bubbles.value };
+        if (left.length) next[who] = left;
+        else delete next[who];
+        bubbles.value = next;
+      },
+      // 字越多停得越久，40 字的消息多给两秒才看得完
+      2600 + Math.min(chars.length, CHAT_PREVIEW) * 60
+    )
   );
 }
 
@@ -207,41 +218,34 @@ function clearBubbles(): void {
   bubbles.value = {};
 }
 
-/** 换牌/过牌都从公开的座位字段里比对出来，别人的手牌换牌也能看到 */
+/** 换牌都从公开的座位字段里比对出来，别人的手牌换牌也能看到；「过」由座位上的常驻胶囊表示 */
 watch(
-  () => S.players.map((p) => `${p.id}:${p.passed}:${p.swapHandCount}:${p.swapCommunityCount}`).join('|'),
+  () => S.players.map((p) => `${p.id}:${p.swapHandCount}:${p.swapCommunityCount}`).join('|'),
   () => {
     if (S.phase === 'playing') {
       for (const p of S.players) {
         const prev = seatSnap.get(p.id);
         if (!prev) continue;
-        if (p.passed && !prev.passed) say(p.id, '过');
-        if (p.swapHandCount > prev.hand) say(p.id, `换手牌 +${cups(S.config.base * S.config.swapHandUnits)} 杯`);
+        if (p.swapHandCount > prev.hand) {
+          say(p.id, `换手牌 +${cups(S.config.base * S.config.swapHandUnits)} 杯`, 'event', 'swapHand');
+        }
         if (p.swapCommunityCount > prev.comm) {
-          say(p.id, `换底牌 +${cups(S.config.base * S.config.swapCommunityUnits)} 杯`);
+          say(p.id, `换底牌 +${cups(S.config.base * S.config.swapCommunityUnits)} 杯`, 'event', 'swapCommunity');
         }
       }
     }
     seatSnap = new Map(
-      S.players.map((p) => [p.id, { passed: p.passed, hand: p.swapHandCount, comm: p.swapCommunityCount }])
+      S.players.map((p) => [p.id, { hand: p.swapHandCount, comm: p.swapCommunityCount }])
     );
   },
   { flush: 'post' }
 );
 
-watch(
-  () => S.lastCheer.seq,
-  () => {
-    if (S.lastCheer.id) say(S.lastCheer.id, '敬大家一杯 🍻');
-  },
-  { flush: 'post' }
-);
-
-/* 群聊：谁说话，谁头顶冒一句（和自己的气泡同一个栈） */
+/* 群聊：谁说话，谁头顶冒一句（和自己的气泡同一个栈，同一个人只留最新一条） */
 watch(
   () => S.lastChat.seq,
   () => {
-    if (S.lastChat.id && S.lastChat.text) say(S.lastChat.id, S.lastChat.text);
+    if (S.lastChat.id && S.lastChat.text) say(S.lastChat.id, S.lastChat.text, 'chat', 'chat');
   },
   { flush: 'post' }
 );
@@ -249,14 +253,8 @@ watch(
 const chatOpen = ref(false);
 const draft = ref('');
 
-/** 快捷短语常驻在输入框上方，一点就发；敬酒走原来的整桌广播，不是普通聊天 */
-const CHEER = '敬大家一杯 🍻';
-const QUICK = ['先过一手', '换不换？', CHEER, '等我一下', '开牌吧', '再来一局', '手下留情', '今晚不醉不归'];
-
-function quick(text: string): void {
-  if (text === CHEER) cheer();
-  else sendChat(text);
-}
+/** 快捷短语常驻在输入框上方，一点就发，和手打消息一样是普通聊天 */
+const QUICK = ['换底你不炸了嘛？', '先过一手', '敬大家一杯 🍻', '等我一下', '开牌吧', '再来一局', '手下留情', '今晚不醉不归'];
 
 function send(): void {
   const text = draft.value.trim();
@@ -504,10 +502,6 @@ async function runDeal(): Promise<void> {
       { duration: 280 * sp, easing: 'ease-out', fill: 'forwards' }
     ).finished.then(() => deck.remove()).catch(() => {});
     await waitDeal(560);
-
-    // 全部落定后给座位一次轻微回弹
-    landingIds.value = S.players.map((p) => p.id);
-    await waitDeal(640);
   } finally {
     landingIds.value = [];
     sleeveIncoming.value = false;
@@ -581,7 +575,9 @@ async function runCommunitySwap(): Promise<void> {
   Sound.reveal();
   haptic(12);
   ripple(commBox);
-  calloutText.value = S.community ? `${cardName(S.community)} · 底牌已换` : '底牌已换';
+  calloutText.value = S.community
+    ? `${S.currentPlayerId === S.playerId ? '你' : playerById(S.currentPlayerId)?.name ?? '有人'} 换底牌 · ${cardName(S.community)}`
+    : '底牌已换';
   showCallout.value = true;
   glowComm.value = true;
   await wait(REDUCE ? 0 : 480);
@@ -605,7 +601,9 @@ watch(
       Sound.drink();
       haptic(18);
       const who = playerById(S.currentPlayerId);
-      if (who && who.id !== S.playerId) toast(`${who.name} 换手牌 · +${cups(S.config.base)} 杯`);
+      if (who && who.id !== S.playerId) {
+        toast(`${who.name} 换手牌 · +${cups(S.config.base * S.config.swapHandUnits)} 杯`);
+      }
     } else if (t === 'swapCommunity') runCommunitySwap();
   },
   { flush: 'post' }
@@ -699,7 +697,7 @@ onMounted(() => {
   Sound.enabled = S.soundOn;
   syncDrinks(true);
   seatSnap = new Map(
-    S.players.map((p) => [p.id, { passed: p.passed, hand: p.swapHandCount, comm: p.swapCommunityCount }])
+    S.players.map((p) => [p.id, { hand: p.swapHandCount, comm: p.swapCommunityCount }])
   );
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('blur', onBlur);
@@ -767,7 +765,7 @@ onBeforeUnmount(() => {
         :key="p.id"
         :data-id="p.id"
         class="seat"
-        :style="seatStyle(i, S.players.length, seatMeIndex, 8)"
+        :style="[seatStyle(i, S.players.length, seatMeIndex, 8), bubbles[p.id] ? { zIndex: 30 } : null]"
         :class="{
           'is-turn': p.id === S.currentPlayerId && S.phase === 'playing',
           'is-passed': p.passed,
@@ -779,18 +777,21 @@ onBeforeUnmount(() => {
         <span class="seat__main">
           <span class="seat__order">{{ p.seat }}</span>
           <span class="seat__avatar" aria-hidden="true">{{ animalOf(p.id) }}</span>
-          <PlayingCard
-            size="seat"
-            back
-            class="seat-card"
-            :class="{
-              'is-hidden': !dealtIds.includes(p.id),
-              land: landingIds.includes(p.id),
-            }"
-          />
+          <span class="seat__cardwrap">
+            <PlayingCard
+              size="seat"
+              back
+              class="seat-card"
+              :class="{
+                'is-hidden': !dealtIds.includes(p.id),
+                land: landingIds.includes(p.id),
+              }"
+            />
+            <span v-if="p.passed" class="seat__pass">过</span>
+          </span>
         </span>
         <span class="seat__meta">
-          <span class="seat__name">{{ p.name }}</span>
+          <span class="seat__name" :title="p.name">{{ p.name }}<i v-if="p.isBot" class="seat__bot">AI</i></span>
           <span class="seat__drink">{{ seatMeta(p) }}</span>
         </span>
         <span v-if="drinkPops[p.id]" class="seat__pop">{{ drinkPops[p.id] }}</span>
@@ -799,7 +800,7 @@ onBeforeUnmount(() => {
             v-for="b in bubbles[p.id]"
             :key="b.id"
             class="bubble seat__bubble"
-            :class="bubbleClass(p.bubble)"
+            :class="b.kind === 'chat' ? bubbleClass(p.bubble) : 'bubble--event'"
           >{{ b.text }}</span>
         </span>
         <span
@@ -818,7 +819,7 @@ onBeforeUnmount(() => {
           <PlayingCard
             :card="commDisplayOld ? S.lastCommunity : S.community"
             size="community"
-            corner-label="底牌"
+            corner-label="底"
             class="community-card"
             :class="{
               'flip-away': commPhase === 'out',
@@ -841,7 +842,7 @@ onBeforeUnmount(() => {
           v-for="b in bubbles[S.playerId]"
           :key="b.id"
           class="bubble seat__bubble"
-          :class="bubbleClass(myself?.bubble)"
+          :class="b.kind === 'chat' ? bubbleClass(myself?.bubble) : 'bubble--event'"
         >{{ b.text }}</span>
       </span>
       <span v-if="myTurnSeat" class="seat__badge seat__badge--turn">轮到你</span>
@@ -859,7 +860,7 @@ onBeforeUnmount(() => {
         <span class="me__who">
           <span class="seat__name">{{ myself?.name }}</span>
           <span class="seat__drink">
-            本轮 {{ cups(myDrinks) }} 杯 · 今晚 {{ cups(myNight) }} 杯<template v-if="S.dealerId === S.playerId"> · 发牌</template>
+            本轮 {{ cups(myDrinks) }} 杯 · 今晚 {{ cups(myNight) }} 杯<template v-if="myself?.passed"> · 已过</template><template v-if="S.dealerId === S.playerId"> · 发牌</template>
           </span>
         </span>
         <span v-if="drinkPops[S.playerId]" class="seat__pop">{{ drinkPops[S.playerId] }}</span>
@@ -907,7 +908,7 @@ onBeforeUnmount(() => {
               />
             </span>
             <span class="peek" :class="{ 'is-on': peekOn }" aria-hidden="true">
-              <PlayingCard v-if="S.myHand" :card="S.myHand" size="peek" />
+              <PlayingCard v-if="S.myHand" :card="S.myHand" size="peek" corner-label="手" />
             </span>
             <span class="sleeve__badge"><i></i>{{ badgeText }}</span>
             <span class="sleeve__pulse" aria-hidden="true"></span>
@@ -935,11 +936,13 @@ onBeforeUnmount(() => {
           :key="p"
           type="button"
           class="quickphrase"
-          @click="quick(p)"
+          @click="sendChat(p)"
         >{{ p }}</button>
       </div>
       <form class="chatbar" @submit.prevent="send">
-        <button type="button" class="chatbar__log" aria-label="聊天记录" @click="chatOpen = true">聊天</button>
+        <button type="button" class="chatbar__log" aria-label="聊天记录" @click="chatOpen = true">
+          聊天<i v-if="S.chatUnread" class="chatbar__unread">{{ S.chatUnread > 99 ? '99+' : S.chatUnread }}</i>
+        </button>
         <span class="chatbar__field">
           <input
             v-model="draft"

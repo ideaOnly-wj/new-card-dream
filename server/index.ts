@@ -41,6 +41,7 @@ import {
   setConfig,
   startGame,
   sweepRooms,
+  transferHost,
   updateProfile,
   StateReason,
   Room,
@@ -388,6 +389,15 @@ io.on('connection', (socket) => {
     broadcastState(room, 'seat');
   });
 
+  // 转让房主：房主把身份交给另一位真人
+  socket.on('room:transferHost', ({ targetId } = {}) => {
+    const room = data.roomId ? findRoom(data.roomId) : undefined;
+    if (!room || !data.playerId) return fail(socket.id, '先进入房间');
+    const res = transferHost(room, data.playerId, targetId);
+    if (!res.ok) return fail(socket.id, res.error);
+    broadcastState(room, 'host');
+  });
+
   // 房主直接摆座位：选中两个人互换，不需要房主自己参与
   socket.on('room:seatSwap', ({ aId, bId } = {}) => {
     const room = data.roomId ? findRoom(data.roomId) : undefined;
@@ -441,14 +451,6 @@ io.on('connection', (socket) => {
     const res = backToLobby(room, data.playerId);
     if (!res.ok) return fail(socket.id, res.error);
     broadcastState(room, 'next');
-  });
-
-  // 社交：敬一杯，整桌收到同一条广播（不进房间状态，刷新即消失）
-  socket.on('room:cheer', () => {
-    const room = data.roomId ? findRoom(data.roomId) : undefined;
-    const player = room && data.playerId ? findPlayer(room, data.playerId) : undefined;
-    if (!room || !player) return;
-    io.to(`room:${room.id}`).emit('room:cheer', { name: player.name, playerId: player.id });
   });
 
   // 群聊：广播新消息；历史单独按需取，不塞进 game:state 每次重发

@@ -29,6 +29,7 @@ const {
   resolveSeatSwap,
   setConfig,
   startGame,
+  transferHost,
   updateProfile,
 } = await import('../server/rooms');
 
@@ -682,5 +683,29 @@ describe('后台看板', () => {
 
     closeRoom(room.id);
     expect(findRoom(room.id)).toBeUndefined();
+  });
+});
+
+describe('转让房主', () => {
+  it('房主可以转给另一位真人，权限随之转移', () => {
+    const { room, player: host } = createRoom('甲');
+    const b = add(room.id, '乙');
+
+    expect(transferHost(room, host.id, b.id)).toEqual({ ok: true });
+    expect(room.hostId).toBe(b.id);
+    expect(buildState(room, b.id, 'host').canStart).toBe(true);
+    // 原房主已经没权限了
+    expect(transferHost(room, host.id, host.id)).toEqual({ ok: false, error: '只有房主能转让' });
+  });
+
+  it('不能转给机器人，也不能指定不在房里的人', () => {
+    const { room, player: host } = createRoom('甲');
+    addBot(room, host.id);
+    const bot = room.players.find((p) => p.isBot)!;
+
+    expect(transferHost(room, host.id, bot.id)).toEqual({ ok: false, error: '机器人不能当房主' });
+    expect(transferHost(room, host.id, 'nobody')).toEqual({ ok: false, error: '这个人已经不在房间里了' });
+    expect(transferHost(room, host.id, host.id)).toEqual({ ok: false, error: '你已经是房主了' });
+    expect(room.hostId).toBe(host.id);
   });
 });

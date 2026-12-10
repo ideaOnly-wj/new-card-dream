@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { animalOf, cups } from '../cards';
 import { useSeatFelt } from '../useSeatFelt';
 import {
@@ -14,12 +14,14 @@ import {
   S,
   startGame,
   THEME_LABEL,
+  transferHost,
   updateConfig,
 } from '../store';
 
 const host = computed(isHost);
 const players = computed(() => S.players);
 const hasBot = computed(() => players.value.some((p) => p.isBot));
+const transferTargets = computed(() => players.value.filter((p) => p.id !== S.playerId && !p.isBot));
 const seatRequest = computed(() => S.seatRequest);
 const seatRequestText = computed(() => {
   const req = seatRequest.value;
@@ -42,6 +44,47 @@ const feltEl = ref<HTMLElement | null>(null);
 
 /** 房主摆座位：先点中一位，再点另一位互换；其他人点 ⇄ 是发起申请 */
 const pick = ref<string | null>(null);
+
+const configOpen = ref(false);
+const configOn = ref(false);
+function openConfig(): void {
+  configOpen.value = true;
+  requestAnimationFrame(() => (configOn.value = true));
+}
+function closeConfig(): void {
+  configOpen.value = false;
+  configOn.value = false;
+}
+
+/** 移出玩家前二次确认，避免右上角小按钮误触 */
+const kickTarget = ref<{ id: string; name: string } | null>(null);
+function askKick(p: { id: string; name: string }): void {
+  kickTarget.value = { id: p.id, name: p.name };
+}
+function confirmKick(): void {
+  if (kickTarget.value) kickPlayer(kickTarget.value.id);
+  kickTarget.value = null;
+}
+
+/** 转让房主前二次确认，避免把房主交错了人 */
+const transferTarget = ref<{ id: string; name: string } | null>(null);
+function askTransfer(p: { id: string; name: string }): void {
+  transferTarget.value = { id: p.id, name: p.name };
+}
+function confirmTransfer(): void {
+  if (transferTarget.value) transferHost(transferTarget.value.id);
+  transferTarget.value = null;
+}
+
+function onKey(e: KeyboardEvent): void {
+  if (e.key !== 'Escape') return;
+  if (kickTarget.value) kickTarget.value = null;
+  else if (transferTarget.value) transferTarget.value = null;
+  else if (configOpen.value) closeConfig();
+}
+onMounted(() => document.addEventListener('keydown', onKey));
+onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
+
 const seatHint = computed(() => {
   if (!host.value) return '点 ⇄ 申请换座（等房主确认）';
   const p = players.value.find((x) => x.id === pick.value);
@@ -137,12 +180,21 @@ function setCountdown(on: boolean): void {
 
 <template>
   <section class="screen screen--lobby">
+    <button type="button" class="cornerbtn" @click="askLeave">离开</button>
     <div class="lobby__scroll">
-      <header class="lobby__head">
-        <p class="eyebrow">房间已建好 · {{ players.length }} 人</p>
-        <h2 class="roomno">{{ S.roomId }}</h2>
-        <p class="lobby__hint">把房间号和二维码给同桌的人</p>
-      </header>
+      <div class="lobby__top">
+        <header class="lobby__head">
+          <p class="eyebrow">房间已建好 · {{ players.length }} 人</p>
+          <h2 class="roomno">{{ S.roomId }}</h2>
+          <p class="lobby__hint">把房间号和二维码给同桌的人</p>
+        </header>
+        <div class="qr" :class="{ 'qr--loading': !S.qrDataUrl }">
+          <img v-if="S.qrDataUrl" :src="S.qrDataUrl" alt="房间二维码" />
+          <span v-else>二维码生成中…</span>
+        </div>
+        <p class="qr__url">{{ S.joinUrl || '—' }}</p>
+      </div>
+
       <div class="lobby__tools">
         <button type="button" class="rulesbtn" @click="S.rulesOpen = true">规则 ›</button>
         <button
@@ -153,16 +205,11 @@ function setCountdown(on: boolean): void {
         >
           主题 · {{ THEME_LABEL[S.theme] }}
         </button>
+        <button type="button" class="rulesbtn" @click="openConfig">本局设置 ›</button>
       </div>
-
-      <div class="qr" :class="{ 'qr--loading': !S.qrDataUrl }">
-        <img v-if="S.qrDataUrl" :src="S.qrDataUrl" alt="房间二维码" />
-        <span v-else>二维码生成中…</span>
-      </div>
-      <p class="qr__url">{{ S.joinUrl || '—' }}</p>
-      <p class="qr__note">扫码即可进房</p>
 
       <p class="seats__hint">围桌顺时针座次 · {{ seatHint }}</p>
+      <p class="lobby__dealer">发牌者 <b>{{ dealerLabel }}</b>（之后由上一局最小者发牌）</p>
       <div ref="feltEl" class="table-felt lobby__felt">
         <ul class="seats seats--tight">
           <li
@@ -198,7 +245,7 @@ function setCountdown(on: boolean): void {
                   class="kickbtn"
                   :title="`把 ${p.name} 移出房间`"
                   aria-label="移出房间"
-                  @click="kickPlayer(p.id)"
+                  @click="askKick(p)"
                 >
                   ×
                 </button>
@@ -218,8 +265,13 @@ function setCountdown(on: boolean): void {
         <span v-else class="seatreq__wait">等房主确认</span>
       </div>
 
-      <div class="lobby__config">
-        <h3>本局设置{{ host ? '（房主可改）' : '（房主设置）' }}</h3>
+      <Teleport to=".app">
+        <div v-if="configOpen" class="overlay theme" :class="{ 'is-on': configOn }" role="dialog" aria-modal="true" aria-label="本局设置">
+          <div class="overlay__scrim" @click="closeConfig"></div>
+          <div class="lobby__config theme__panel">
+            <button type="button" class="overlay__close" aria-label="关闭本局设置" @click="closeConfig">×</button>
+            <p class="overlay__eyebrow">本局设置</p>
+            <h2 class="theme__title">{{ host ? '房主可改' : '房主设置' }}</h2>
         <div class="cfgrow">
           <span>每份酒量</span>
           <div class="seg">
@@ -318,19 +370,48 @@ function setCountdown(on: boolean): void {
             <button type="button" :disabled="!host" @click="addBot">＋ 加一个</button>
           </div>
         </div>
-      </div>
+        <div v-if="host && transferTargets.length" class="cfgrow">
+          <span>转让房主</span>
+          <div class="seg seg--wrap">
+            <button v-for="p in transferTargets" :key="p.id" type="button" @click="askTransfer(p)">
+              {{ p.name }}
+            </button>
+          </div>
+        </div>
+          </div>
+        </div>
+
+        <div v-if="kickTarget" class="overlay leaveconfirm is-on" role="dialog" aria-modal="true" aria-label="确认移出玩家">
+          <div class="overlay__scrim overlay__scrim--solid" @click="kickTarget = null"></div>
+          <div class="leaveconfirm__card">
+            <h2>移出「{{ kickTarget.name }}」？</h2>
+            <p>移出后他会离开这张桌子，想回来要重新进房。</p>
+            <div class="leaveconfirm__actions">
+              <button type="button" class="btn btn--ghost" @click="kickTarget = null">再想想</button>
+              <button type="button" class="btn btn--primary" @click="confirmKick">确认移出</button>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="transferTarget" class="overlay leaveconfirm is-on" role="dialog" aria-modal="true" aria-label="确认转让房主">
+          <div class="overlay__scrim overlay__scrim--solid" @click="transferTarget = null"></div>
+          <div class="leaveconfirm__card">
+            <h2>把房主转给「{{ transferTarget.name }}」？</h2>
+            <p>转让后对方可以改设置和发牌，你就变成普通玩家。</p>
+            <div class="leaveconfirm__actions">
+              <button type="button" class="btn btn--ghost" @click="transferTarget = null">再想想</button>
+              <button type="button" class="btn btn--primary" @click="confirmTransfer">确认转让</button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
     </div>
 
     <div class="lobby__foot">
-      <p class="lobby__dealer">
-        发牌者 <b>{{ dealerLabel }}</b> · 从他的下家开始<br />
-        <span>之后每局由上一局最小的玩家发牌</span>
-      </p>
       <button v-if="host" class="btn btn--primary btn--block" :disabled="!startable" @click="startGame">
         {{ players.length < 2 ? '等够 2 人开牌' : '发牌' }}
       </button>
       <button v-else class="btn btn--primary btn--block" disabled>等房主发牌</button>
-      <button class="btn btn--ghost btn--block btn--sm" @click="askLeave">离开房间</button>
     </div>
   </section>
 </template>

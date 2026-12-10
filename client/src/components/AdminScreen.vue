@@ -228,7 +228,7 @@ onUnmounted(() => window.clearInterval(timer));
               <small v-else>在线</small>
             </div>
             <div class="admin__cards">
-              <PlayingCard :card="p.hole" size="result" />
+              <PlayingCard :card="p.hole" size="result" corner-label="手" />
               <PlayingCard :card="p.best?.fantasy ?? null" size="result" fantasy />
             </div>
             <div class="admin__best">{{ p.best?.label || '未发牌' }}</div>

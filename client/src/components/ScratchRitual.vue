@@ -146,7 +146,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
         @pointercancel="up"
         @keydown="onKey"
       >
-        <div class="scratch__face"><PlayingCard :card="props.card" size="scratch" /></div>
+        <div class="scratch__face"><PlayingCard :card="props.card" size="scratch" corner-label="手" /></div>
         <div class="scratch__back"><PlayingCard size="scratch" back /></div>
         <span class="scratch__edge" aria-hidden="true"></span>
         <span class="scratch__glow" aria-hidden="true"></span>

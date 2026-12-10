@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import PlayingCard from './PlayingCard.vue';
+import ScanSheet from './ScanSheet.vue';
+import { readRoom } from '../roomCode';
 import { createRoom, joinRoom, randomNickname, S, THEME_LABEL, toast } from '../store';
 import { Card } from '../types';
 
 const name = ref(S.name || '阿伟');
 const room = ref('');
-const busy = ref(false);
 const fromInvite = ref(false);
+/** 建房 / 加入 二选一，避免用户填了房间号还点“新建房间”；默认加入，因为大多数人是被叫来的 */
+const mode = ref<'create' | 'join'>('join');
 const nameEl = ref<HTMLInputElement | null>(null);
+/** 浏览器不带 BarcodeDetector 就不显示扫码按钮，别给个点了没反应的入口 */
+const canScan = 'BarcodeDetector' in window;
+const scanning = ref(false);
 
 /** 在个人设置里改了昵称，进房页的输入框跟着更新 */
 watch(
@@ -20,7 +26,10 @@ onMounted(() => {
   const q = new URLSearchParams(location.search).get('r');
   if (q) room.value = q.replace(/\D/g, '').slice(0, 6);
   fromInvite.value = room.value.length >= 4;
-  if (fromInvite.value) nameEl.value?.focus();
+  if (fromInvite.value) {
+    mode.value = 'join';
+    nameEl.value?.focus();
+  }
 });
 
 const demo: Array<[string, Card]> = [
@@ -41,24 +50,42 @@ function cleanRoom(): string {
   return (room.value.trim() || '').replace(/\D/g, '').slice(0, 6);
 }
 
+function onScanned(text: string): void {
+  if (!scanning.value) return; // 同一帧可能连报几次，只认第一次
+  scanning.value = false;
+  const r = readRoom(text);
+  if (!r) {
+    toast('没认出房间号，手动输入吧');
+    return;
+  }
+  mode.value = 'join';
+  room.value = r;
+  toast(`已扫到房间号 ${r}`);
+}
+
 function onCreate(): void {
-  if (busy.value) return;
-  busy.value = true;
+  if (S.entering) return;
   createRoom(cleanName());
-  setTimeout(() => (busy.value = false), 1200);
 }
 
 function onJoin(): void {
-  if (busy.value) return;
+  if (S.entering) return;
   const r = cleanRoom();
   if (!r) {
-    toast('先填房间号');
+    toast('先填房间号，或切到「新建房间」');
     return;
   }
-  busy.value = true;
   joinRoom(cleanName(), r);
-  setTimeout(() => (busy.value = false), 1200);
 }
+
+/** 一个按钮，文案跟着模式走 */
+const ctaLabel = computed(() => {
+  if (mode.value === 'join') {
+    if (S.entering === 'join') return '加入中…';
+    return cleanRoom() ? `加入房间 ${cleanRoom()}` : '加入房间';
+  }
+  return S.entering === 'create' ? '建房中…' : '新建房间';
+});
 </script>
 
 <template>
@@ -72,7 +99,12 @@ function onJoin(): void {
         <template v-for="([label, card], i) in demo" :key="label">
           <span v-if="i > 0" class="demo__op">+</span>
           <div class="demo__cell">
-            <PlayingCard :card="card" size="demo" :fantasy="label === '幻想牌'" />
+            <PlayingCard
+              :card="card"
+              size="demo"
+              :fantasy="label === '幻想牌'"
+              :corner-label="label === '手牌' ? '手' : label === '底牌' ? '底' : ''"
+            />
             <span>{{ label }}</span>
           </div>
         </template>
@@ -80,6 +112,31 @@ function onJoin(): void {
     </div>
 
     <div class="entry__form">
+      <div
+        class="entry__modes"
+        :class="{ 'entry__modes--create': mode === 'create' }"
+        role="tablist"
+      >
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="mode === 'join'"
+          :class="['entry__mode', { 'entry__mode--on': mode === 'join' }]"
+          @click="mode = 'join'"
+        >
+          加入房间
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="mode === 'create'"
+          :class="['entry__mode', { 'entry__mode--on': mode === 'create' }]"
+          @click="mode = 'create'"
+        >
+          新建房间
+        </button>
+      </div>
+
       <label class="field">
         <span>昵称</span>
         <input ref="nameEl" v-model="name" maxlength="8" autocomplete="off" />
@@ -87,29 +144,43 @@ function onJoin(): void {
           🎲 随机
         </button>
       </label>
+
       <label class="field">
         <span>房间号</span>
         <input
+          v-if="mode === 'join'"
           v-model="room"
           inputmode="numeric"
           maxlength="6"
           autocomplete="off"
-          placeholder="加入时填"
+          placeholder="朋友给你的 4 位数字"
           :readonly="fromInvite"
         />
+        <button
+          v-if="mode === 'join' && canScan"
+          type="button"
+          class="btn btn--ghost btn--sm field__random"
+          @click="scanning = true"
+        >
+          📷 扫码
+        </button>
+        <b v-if="mode === 'create'" class="field__note">建好房间后自动生成</b>
       </label>
-      <template v-if="fromInvite">
-        <button class="btn btn--primary btn--block" :disabled="busy" @click="onJoin">
-          加入房间 {{ room }}
-        </button>
-        <button class="btn btn--ghost btn--block btn--sm" :disabled="busy" @click="onCreate">
-          自己建一个新房间
-        </button>
-      </template>
-      <template v-else>
-        <button class="btn btn--primary btn--block" :disabled="busy" @click="onCreate">新建房间</button>
-        <button class="btn btn--ghost btn--block" :disabled="busy" @click="onJoin">加入房间</button>
-      </template>
+
+      <button
+        class="btn btn--primary btn--block"
+        :disabled="!!S.entering"
+        @click="mode === 'join' ? onJoin() : onCreate()"
+      >
+        {{ ctaLabel }}
+      </button>
+
+      <p class="tip">
+        <template v-if="mode === 'join'">
+          {{ fromInvite ? '房间号已填好，直接加入；想自己开一桌就切到「新建房间」' : '房间号问房主或看邀请链接；没有房间号就切到「新建房间」' }}
+        </template>
+        <template v-else>建好后把房间号或二维码发给朋友，他们用「加入房间」进来</template>
+      </p>
     </div>
 
     <div class="entry__foot">
@@ -131,5 +202,7 @@ function onJoin(): void {
         </button>
       </div>
     </div>
+
+    <ScanSheet v-if="scanning" @code="onScanned" @close="scanning = false" />
   </section>
 </template>

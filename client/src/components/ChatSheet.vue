@@ -28,7 +28,11 @@ function onKey(e: KeyboardEvent): void {
   if (e.key === 'Escape') close();
 }
 
-watch(() => S.chat.length, toBottom);
+/** 面板开着就是已读：新消息进来先把角标清零再滚到底 */
+watch(() => S.chat.length, () => {
+  S.chatUnread = 0;
+  toBottom();
+});
 
 onMounted(() => {
   requestAnimationFrame(() => (on.value = true));

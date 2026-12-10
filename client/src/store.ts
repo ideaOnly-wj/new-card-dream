@@ -1,5 +1,6 @@
 import { reactive } from 'vue';
 import { io } from 'socket.io-client';
+import { syncAnimals } from './cards';
 import { Card, ChatMsg, GameConfig, Phase, PlayerRow, ResultPayload, StatePayload, SwapEntry } from './types';
 
 export type Screen = 'entry' | 'lobby' | 'table' | 'result';
@@ -80,6 +81,8 @@ const cachedName =
 
 export const S = reactive({
   screen: 'entry' as Screen,
+  /** 进房页正在提交的动作，收到房间响应或报错时清空 */
+  entering: '' as '' | 'create' | 'join',
   connected: false,
   reconnecting: false,
 
@@ -110,6 +113,8 @@ export const S = reactive({
   swapLog: [] as SwapEntry[],
   /** 群聊：最近 50 条，进牌桌时按需拉一次历史 */
   chat: [] as ChatMsg[],
+  /** 没看过的群聊条数，显示在「聊天」按钮角标上 */
+  chatUnread: 0,
   /** 最新一条群聊：seq 递增触发说话人头顶的气泡 */
   lastChat: { id: '', text: '', seq: 0 },
   seatRequest: null as { fromId: string; toId: string } | null,
@@ -118,8 +123,6 @@ export const S = reactive({
 
   lastReason: '',
   lastAction: { seq: 0, type: '', at: 0 },
-  /** 最近一次「敬一杯」：seq 递增触发牌桌气泡 */
-  lastCheer: { id: '', seq: 0 },
 
   result: null as ResultPayload | null,
   showdown: false,
@@ -200,6 +203,14 @@ export function toast(message: string): void {
   }, 1900);
 }
 
+/** 断网时 socket 会排队 emit，5s 无响应就放开按钮，避免卡死在进房页 */
+function startEntering(action: 'create' | 'join'): void {
+  S.entering = action;
+  window.setTimeout(() => {
+    if (S.entering === action) S.entering = '';
+  }, 5000);
+}
+
 export const playerById = (id: string): PlayerRow | undefined =>
   S.players.find((p) => p.id === id);
 
@@ -224,6 +235,7 @@ function applyState(p: StatePayload): void {
   S.spectating = p.spectating;
   S.canStart = p.canStart;
   S.players = p.players;
+  syncAnimals(p.players);
   S.swapLog = p.swapLog;
   S.seatRequest = p.seatRequest;
   S.offeredCard = p.offeredCard;
@@ -280,12 +292,14 @@ socket.on('connect_error', () => {
 });
 
 socket.on('room:created', (p: { roomId: string; playerId: string; joinUrl: string; qrDataUrl: string; config: GameConfig }) => {
+  S.entering = '';
   bindRoom(p.roomId, p.playerId, p.joinUrl, p.qrDataUrl);
   S.config = p.config;
   S.screen = 'lobby';
 });
 
 socket.on('room:joined', (p: { roomId: string; playerId: string; joinUrl: string; qrDataUrl: string; config: GameConfig }) => {
+  S.entering = '';
   bindRoom(p.roomId, p.playerId, p.joinUrl, p.qrDataUrl);
   S.config = p.config;
   S.screen = 'lobby';
@@ -318,6 +332,7 @@ socket.on('game:result', (p: ResultPayload) => {
 });
 
 socket.on('room:error', (p: { message: string }) => {
+  S.entering = '';
   toast(p.message);
   if (S.screen === 'entry') {
     clearSession();
@@ -326,16 +341,11 @@ socket.on('room:error', (p: { message: string }) => {
   }
 });
 
-/** 社交：敬一杯除了 toast，还在自己座位上冒个气泡 */
-socket.on('room:cheer', (p: { name: string; playerId: string }) => {
-  S.lastCheer = { id: p.playerId, seq: S.lastCheer.seq + 1 };
-  toast(`${p.name} 敬大家一杯 🍻`);
-});
-
 /** 群聊：存一份给记录面板，同时让说话的人头顶冒一句 */
 socket.on('room:chat', (p: ChatMsg) => {
   S.chat = [...S.chat, p].slice(-50);
   S.lastChat = { id: p.playerId, text: p.text, seq: S.lastChat.seq + 1 };
+  if (p.playerId !== S.playerId) S.chatUnread += 1;
 });
 
 /** 有人改了昵称或气泡：就地更新那一行，不重发整桌状态 */
@@ -367,6 +377,7 @@ export function createRoom(name: string): void {
   } catch {
     /* ignore */
   }
+  startEntering('create');
   socket.emit('room:create', { name });
 }
 
@@ -399,6 +410,11 @@ export function hostSwapSeats(aId: string, bId: string): void {
   socket.emit('room:seatSwap', { aId, bId });
 }
 
+/** 房主把身份转让给另一位真人玩家 */
+export function transferHost(targetId: string): void {
+  socket.emit('room:transferHost', { targetId });
+}
+
 export function joinRoom(name: string, roomId: string): void {
   S.name = name;
   try {
@@ -406,10 +422,12 @@ export function joinRoom(name: string, roomId: string): void {
   } catch {
     /* ignore */
   }
+  startEntering('join');
   socket.emit('room:join', { roomId, name });
 }
 
 export function updateConfig(config: GameConfig): void {
+  S.config = config;
   socket.emit('room:config', config);
 }
 
@@ -419,11 +437,6 @@ export function startGame(): void {
 
 export function act(type: ActionType): void {
   socket.emit('game:action', { type });
-}
-
-/** 敬大家一杯：服务端转成广播，所有人看到同一条 */
-export function cheer(): void {
-  socket.emit('room:cheer');
 }
 
 /** 单条群聊字数上限，与 server/rooms.ts 的 CHAT_MAX 保持一致 */
@@ -436,7 +449,11 @@ export function sendChat(text: string): void {
 /** 打开记录面板时拉一次历史；平时靠 room:chat 增量追加，不占 game:state */
 export function loadChat(): void {
   socket.emit('chat:history', (list: ChatMsg[]) => {
-    S.chat = Array.isArray(list) ? list : [];
+    // 拉历史期间可能刚好有增量到达，按 id 合并而不是整表覆盖
+    const history = Array.isArray(list) ? list : [];
+    const seen = new Set(history.map((m) => m.id));
+    S.chat = [...history, ...S.chat.filter((m) => !seen.has(m.id))].sort((a, b) => a.id - b.id).slice(-50);
+    S.chatUnread = 0;
   });
 }
 
@@ -505,6 +522,7 @@ function resetLocalRoom(): void {
   S.players = [];
   S.swapLog = [];
   S.chat = [];
+  S.chatUnread = 0;
   S.seatRequest = null;
   S.offeredCard = null;
   S.myBest = null;

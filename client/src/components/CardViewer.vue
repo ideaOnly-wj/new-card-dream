@@ -51,7 +51,7 @@ function close(): void {
             :style="{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }"
           >
             <PlayingCard size="viewer" back class="flipcard__face-back" />
-            <PlayingCard size="viewer" :card="props.card" class="flipcard__face-front" />
+            <PlayingCard size="viewer" :card="props.card" corner-label="手" class="flipcard__face-front" />
           </div>
         </div>
       </div>

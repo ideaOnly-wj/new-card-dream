@@ -42,9 +42,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
             <li v-for="(e, i) in community" :key="i">
               <b>{{ e.playerName }}</b>
               <span class="log__cards">
-                <PlayingCard :card="e.before" size="result" />
+                <PlayingCard :card="e.before" size="result" corner-label="底" />
                 <i>→</i>
-                <PlayingCard :card="e.after" size="result" />
+                <PlayingCard :card="e.after" size="result" corner-label="底" />
               </span>
             </li>
           </ol>
@@ -57,9 +57,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
             <li v-for="(e, i) in mine" :key="i">
               <b>你</b>
               <span class="log__cards">
-                <PlayingCard :card="e.before" size="result" />
+                <PlayingCard :card="e.before" size="result" corner-label="手" />
                 <i>→</i>
-                <PlayingCard :card="e.after" size="result" />
+                <PlayingCard :card="e.after" size="result" corner-label="手" />
               </span>
             </li>
           </ol>

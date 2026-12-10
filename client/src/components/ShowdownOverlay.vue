@@ -127,7 +127,7 @@ onMounted(async () => {
     <header class="showdown__top">
       <p class="overlay__eyebrow">{{ eyebrow }}</p>
       <h2 class="showdown__title">{{ title }}</h2>
-      <div class="showdown__comm"><PlayingCard :card="result.communityCard" size="showdown" /></div>
+      <div class="showdown__comm"><PlayingCard :card="result.communityCard" size="showdown" corner-label="底" /></div>
     </header>
 
     <div class="showdown__stage">
@@ -144,11 +144,11 @@ onMounted(async () => {
         </div>
         <div class="reveal__cards">
           <div class="reveal__cell">
-            <PlayingCard :card="currentRow.hole" size="reveal" />
+            <PlayingCard :card="currentRow.hole" size="reveal" corner-label="手" />
             <span class="card-label">手牌</span>
           </div>
           <div class="reveal__cell">
-            <PlayingCard :card="currentRow.community" size="reveal" />
+            <PlayingCard :card="currentRow.community" size="reveal" corner-label="底" />
             <span class="card-label">底牌</span>
           </div>
           <div class="reveal__cell reveal__cell--fantasy">
@@ -173,6 +173,7 @@ onMounted(async () => {
             :key="i"
             :card="card"
             size="verdict"
+            :corner-label="i === 0 ? '手' : i === 1 ? '底' : ''"
             :fantasy="i === 2"
           />
         </div>

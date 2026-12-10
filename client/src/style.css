@@ -128,8 +128,8 @@
 }
 
 html, body { height: 100%; }
-/* 手机上双击按钮会被浏览器当成缩放：禁掉双击缩放，保留双指缩放 */
-html { touch-action: manipulation; }
+/* 禁掉双击与双指缩放，保留滚动/拖拽（iOS 另需 gesturestart 兜底） */
+html { touch-action: pan-x pan-y; }
 button { touch-action: manipulation; }
 
 body {
@@ -253,6 +253,77 @@ body {
   backdrop-filter: blur(6px);
 }
 
+/* 建房 / 加入 二选一：滑块式分段切换，金色只留给下面的主按钮 */
+/* 注意别用 .seg，老板后台的 .seg 是另一套控件 */
+.entry__modes {
+  position: relative;
+  display: flex;
+  padding: 4px;
+  border-radius: 13px;
+  background: rgba(0, 0, 0, .3);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .4);
+}
+.entry__modes::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, .07));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .2),
+    inset 0 0 0 1px rgba(232, 193, 105, .16);
+  transition: transform .22s cubic-bezier(.4, 0, .2, 1);
+}
+.entry__modes--create::before { transform: translateX(100%); }
+.entry__mode {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  height: 38px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: .02em;
+  text-align: center;
+  cursor: pointer;
+  transition: color .18s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.entry__mode--on { color: var(--ink); font-weight: 700; }
+.entry__mode:active { opacity: .8; }
+.entry__mode:focus-visible { outline: 2px solid rgba(232, 193, 105, .6); outline-offset: 1px; }
+
+/* 扫码加入：进房页是可滚动的，弹层要 fixed 才盖住整个视口 */
+.overlay.scan { position: fixed; justify-content: center; padding: 24px; }
+.scan__box {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 300px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.scan__video {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, .18);
+  background: #000;
+}
+.scan__tip { margin: 0; font-size: 13px; line-height: 1.6; text-align: center; color: var(--muted); }
+
 .entry__demo {
   display: flex;
   flex-direction: column;
@@ -298,6 +369,8 @@ body {
   outline: none;
   font-variant-numeric: tabular-nums;
 }
+/* 新建模式下占住房间号那一行，切换模式时表单高度不变 */
+.field__note { flex: 1; font-size: 13px; font-weight: 400; color: var(--muted); }
 
 .btn {
   font-family: inherit;
@@ -368,6 +441,21 @@ body {
 }
 .lobby__hint { margin: 0; font-size: 12px; color: var(--muted); }
 
+/* 房间信息左、二维码右并排，尽量一屏放下不用滚 */
+.lobby__top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px;
+  column-gap: 12px;
+  align-items: center;
+  margin-top: 26px; /* 让开头避开左上「设置」和右上「离开」 */
+}
+.lobby__top .lobby__head { grid-area: 1 / 1; text-align: left; padding: 0; }
+.lobby__top .roomno { margin: 0 0 2px; font-size: 30px; }
+.lobby__top .qr { grid-area: 1 / 2 / span 2 / 2; width: 116px; margin: 0; padding: 7px; }
+.lobby__top .qr img { width: 102px; height: 102px; }
+.lobby__top .qr--loading { display: grid; place-items: center; height: 116px; text-align: center; }
+.lobby__top .qr__url { grid-area: 2 / 1; margin: 4px 0 0; text-align: left; }
+
 .qr {
   width: 176px;
   margin: 2px auto 0;
@@ -398,8 +486,9 @@ body {
 
 /* 大厅围桌：沿用局内的椭圆座位布局 */
 .table-felt.lobby__felt {
-  flex: 0 0 300px;
-  height: 300px;
+  flex: 1 1 240px;
+  min-height: 210px;
+  height: auto;
   margin: 2px 0 0;
 }
 .seat.seat--lobby {
@@ -502,6 +591,14 @@ body {
   color: var(--muted);
   background: rgba(255, 255, 255, .06);
   border: 1px solid rgba(255, 255, 255, .12);
+}
+/* 移出房间：挂到座位卡右上角，和换位按钮拉开距离，避免误触 */
+.seat.seat--lobby .seat__ops .kickbtn {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  background: rgba(18, 22, 20, .95);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .4);
 }
 .seat__ops .kickbtn:active {
   color: #ff9b8a;
@@ -690,8 +787,8 @@ body {
 }
 /* 7-8 人时座位收窄，同步压缩座位内元素，避免卡片互相遮挡 */
 .seats--tight .seat {
-  padding: 3px 4px;
-  gap: 3px;
+  padding: 2px 4px;
+  gap: 2px;
 }
 .seats--tight .seat__order {
   width: 14px;
@@ -705,6 +802,9 @@ body {
 }
 .seats--tight .seat__name { font-size: 10.5px; }
 .seats--tight .seat__drink { font-size: 9.5px; }
+/* 手牌背再小一号：座位矮 6px，斜向相邻的两座才不会贴在一起 */
+.seats--tight .seat-card { --w: 24px; --fs: 11px; }
+.seats--tight .seat__meta { gap: 1px; }
 .seat {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -848,6 +948,14 @@ body {
 .bubble--lemon { --bubble-hi: #fff6c9; --bubble-bg: #ffd23f; color: #3a2b00; }
 .bubble--neon { --bubble-hi: #b8fdff; --bubble-bg: #2fd0e0; color: #04222a; }
 .bubble--ink { --bubble-hi: #6d7583; --bubble-bg: #3a3f4a; color: #eef2f8; border-color: rgba(255, 255, 255, .28); }
+/* 系统事件气泡（换牌）：中性深灰，和人说话的彩色气泡区分开 */
+.bubble--event {
+  --bubble-hi: rgba(64, 74, 70, .96);
+  --bubble-bg: rgba(34, 43, 39, .96);
+  color: #e6ece8;
+  border-color: rgba(255, 255, 255, .14);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, .3);
+}
 /* 局内气泡：座位牌（含自己那张手牌）上方冒一条「这人刚干了什么」，几秒后自己消失。
    没消失前又冒新的就往上层叠，栈底贴着卡片，最下面那条才带尾巴 */
 .bubble-stack {
@@ -976,6 +1084,9 @@ body {
 
 .actionbar {
   position: relative;
+  /* backdrop-filter 已让它成为层叠上下文，这里必须显式抬到座位之上：
+     座位内联层级最高 20，否则人多时下方座位会盖住手牌与速览卡 */
+  z-index: 21;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -1246,6 +1357,7 @@ body {
 /* 群聊输入条：QQ 群那样贴在最底下，左边记录、右边字数 */
 .chatbar { display: flex; align-items: center; gap: 8px; }
 .chatbar__log {
+  position: relative;
   flex: none;
   padding: 6px 8px;
   font-family: inherit;
@@ -1256,6 +1368,22 @@ body {
   border: 1px solid rgba(255, 255, 255, .14);
   border-radius: 999px;
   cursor: pointer;
+}
+.chatbar__unread {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-style: normal;
+  line-height: 15px;
+  text-align: center;
+  color: #2a1d05;
+  background: var(--gold);
+  border-radius: 999px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .4);
 }
 .chatbar__field { position: relative; flex: 1; min-width: 0; display: flex; }
 .chatbar input {
@@ -1421,8 +1549,8 @@ body {
 .card--hand { --w: 68px; --fs: 26px; }
 .card--peek { --fs: 32px; }
 .card--community {
-  --w: 88px;
-  --fs: 32px;
+  --w: 80px;
+  --fs: 29px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, .45), 0 0 0 2px rgba(232, 193, 105, .65),
     0 0 26px rgba(232, 193, 105, .2);
 }
@@ -1586,6 +1714,8 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 结算桌手牌加宽一档：两位数（10）的牌面才不会被右上角「手」角标压住 */
+.seat--result .seat-card { --w: 30px; }
 /* 本轮最小：整张卡压一圈暗红 + 红光，名字和牌型标签也转红，像「输了」的告警 */
 .seat--result.is-min {
   border: 2px solid rgba(211, 47, 47, .9);
@@ -1631,11 +1761,6 @@ body {
   gap: 6px;
   pointer-events: none;
 }
-.result__center-label {
-  font-size: 10px;
-  letter-spacing: .16em;
-  color: var(--gold);
-}
 .result__hint { margin: 0; font-size: 10.5px; text-align: center; color: #ffb4a2; }
 .result__hint:empty { display: none; }
 
@@ -1665,7 +1790,8 @@ body {
 .fx-layer {
   position: absolute;
   inset: 0;
-  z-index: 20;
+  /* 高于操作栏 21：发牌要飞到自己手牌上方，不能被底栏截断 */
+  z-index: 22;
   overflow: hidden;
   perspective: 900px;
   pointer-events: none;
@@ -1740,6 +1866,34 @@ body {
 
 /* 发牌落座 / 过牌 / 结算的小反馈 */
 .seat.is-dealt { background: rgba(255, 255, 255, .1); }
+/* 已过：压暗牌背，再在牌角盖个小章，贴在牌上而不是飘在座位边 */
+.seat.is-passed .seat-card { opacity: .32; filter: grayscale(.7); }
+.seat__cardwrap { position: relative; flex: none; line-height: 0; }
+.seat__pass {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  padding: 0 3px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 12px;
+  color: #dfe7e2;
+  background: rgba(10, 16, 14, .9);
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 999px;
+  pointer-events: none;
+}
+.seat__bot {
+  margin-left: 3px;
+  padding: 0 3px;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+  color: #2a1d05;
+  background: var(--gold);
+  border-radius: 3px;
+  vertical-align: 1px;
+}
 .seat.is-passed .seat__drink { color: rgba(var(--muted-rgb), .72); }
 .progress__dots i.pop { animation: dotPop .32s cubic-bezier(.2, .9, .3, 1) both; }
 @keyframes dotPop {
@@ -2412,6 +2566,7 @@ body {
 .cfgrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .cfgrow > span { font-size: 12px; color: var(--muted); }
 .seg { display: flex; align-items: center; gap: 6px; }
+.seg--wrap { flex-wrap: wrap; justify-content: flex-end; }
 .seg__val { min-width: 22px; text-align: center; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .seg button {
   min-height: 30px;
@@ -2569,11 +2724,11 @@ body {
   .qr img { width: 124px; height: 124px; }
   .lobby__config { gap: 6px; padding: 8px; }
   .seg button { min-height: 28px; }
-  .table-felt.lobby__felt { flex-basis: 260px; height: 260px; }
+  .table-felt.lobby__felt { flex-basis: 220px; height: auto; }
   .table-felt.result__felt { min-height: 250px; }
   /* 矮屏时结算座位只留手牌和名字，避免 8 人纵向相压 */
   .seat.seat--result .seat__result { display: none; }
-  .seat.seat--result .card--seat { --w: 24px; --fs: 10px; }
+  .seat.seat--result .card--seat { --w: 28px; --fs: 10px; }
 }
 
 /* ---------- 规则入口与规则弹层 ---------- */

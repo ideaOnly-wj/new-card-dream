@@ -19,6 +19,7 @@ export type StateReason =
   | 'leave'
   | 'timeout'
   | 'seat'
+  | 'host'
   | 'next';
 
 export interface ServerPlayer {
@@ -443,6 +444,20 @@ export function resolveSeatSwap(room: Room, hostId: string, approve: boolean): S
   return { ok: true, pending: false };
 }
 
+export type TransferResult = { ok: true } | { ok: false; error: string };
+
+/** 房主把身份转给另一位真人玩家；机器人不能接手 */
+export function transferHost(room: Room, hostId: string, rawTargetId: unknown): TransferResult {
+  if (hostId !== room.hostId) return { ok: false, error: '只有房主能转让' };
+  const target = findPlayer(room, String(rawTargetId ?? ''));
+  if (!target) return { ok: false, error: '这个人已经不在房间里了' };
+  if (target.id === room.hostId) return { ok: false, error: '你已经是房主了' };
+  if (target.isBot) return { ok: false, error: '机器人不能当房主' };
+  room.hostId = target.id;
+  room.lastActivity = Date.now();
+  return { ok: true };
+}
+
 export function joinRoom(
   roomId: string,
   rawName: unknown
@@ -574,8 +589,8 @@ export function updateProfile(room: Room, playerId: string, raw: { name?: unknow
 export function addChat(room: Room, playerId: string, rawText: unknown): ChatMsg | null {
   const player = findPlayer(room, playerId);
   if (!player) return null;
-  // 换行/连续空格压成一个，免得气泡和历史里出现一条空行
-  const text = String(rawText ?? '').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
+  // 换行/连续空格压成一个；按字符而不是 UTF-16 单元截断，别把 emoji 切成半个
+  const text = Array.from(String(rawText ?? '').replace(/\s+/g, ' ').trim()).slice(0, CHAT_MAX).join('');
   if (!text) return null;
   room.chatSeq += 1;
   const msg: ChatMsg = { id: room.chatSeq, playerId, name: player.name, bubble: player.bubble, text, ts: Date.now() };
