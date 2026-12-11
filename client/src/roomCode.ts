@@ -9,3 +9,11 @@ export function readRoom(text: string): string {
   if (/^https?:\/\//i.test(text.trim())) return '';
   return (text.match(/\d{4,6}/g)?.pop() ?? '').slice(0, 6);
 }
+
+/**
+ * 邀请链接是否要自动进房：已经在这个房间的会话交给 resume，
+ * 否则刷新带着 ?r= 的地址会再多占一个座位。
+ */
+export function shouldAutoJoin(inviteRoom: string, currentRoom: string): boolean {
+  return Boolean(inviteRoom) && inviteRoom !== currentRoom;
+}

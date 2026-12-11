@@ -34,7 +34,7 @@ function pick(errText: string): void {
   fileEl.value?.click();
 }
 
-/** 局域网 http 不是安全上下文，拿不到摄像头就退回“拍一张再解码” */
+/** http（非 HTTPS）不是安全上下文，拿不到摄像头就退回“拍一张再解码” */
 async function live(): Promise<void> {
   const detector = makeDetector();
   if (!detector) return;

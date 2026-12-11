@@ -35,7 +35,7 @@ const isAdmin = location.pathname.replace(/\/$/, '') === '/admin';
     <ProfileSheet v-if="S.profileOpen" @close="S.profileOpen = false" />
     <LeaveConfirm v-if="S.confirmLeave" @cancel="S.confirmLeave = false" />
 
-    <div class="conn" :class="{ 'is-on': S.reconnecting }">{{ S.roomId ? '重连中…' : '连不上服务器，检查同一 WiFi' }}</div>
+    <div class="conn" :class="{ 'is-on': S.reconnecting }">{{ S.roomId ? '重连中…' : '连不上服务器，检查网络' }}</div>
     <div class="toast" :class="{ show: !!S.toast }" role="status" aria-live="polite">{{ S.toast }}</div>
 
     </template>

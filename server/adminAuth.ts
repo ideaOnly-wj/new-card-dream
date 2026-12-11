@@ -56,7 +56,7 @@ export function checkLogin(user: unknown, password: unknown): boolean {
 export function issueSession(): { token: string; cookie: string } {
   const token = randomBytes(24).toString('hex');
   sessions.set(token, Date.now() + ADMIN_SESSION_MS);
-  // 局域网 HTTP 不能加 Secure，否则浏览器不回传；SameSite=Strict + HttpOnly 防跨站与脚本读取
+  // 未加 Secure：HTTP 直连时浏览器不回传；部署到 HTTPS 后应改为 Secure；SameSite=Strict + HttpOnly 防跨站与脚本读取
   return {
     token,
     cookie: `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(ADMIN_SESSION_MS / 1000)}`,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readRoom } from '../client/src/roomCode';
+import { readRoom, shouldAutoJoin } from '../client/src/roomCode';
 
 describe('readRoom', () => {
   it('优先取 r 参数，不被端口数字骗', () => {
@@ -20,5 +20,17 @@ describe('readRoom', () => {
   it('认不出来返回空串', () => {
     expect(readRoom('随便一张图')).toBe('');
     expect(readRoom('')).toBe('');
+  });
+});
+
+describe('shouldAutoJoin', () => {
+  it('带着邀请链接进来就直接进房', () => {
+    expect(shouldAutoJoin('1234', '')).toBe(true);
+    expect(shouldAutoJoin('5678', '1234')).toBe(true);
+  });
+
+  it('已经在这个房间（刷新/重连）交给 resume，不重复占座', () => {
+    expect(shouldAutoJoin('1234', '1234')).toBe(false);
+    expect(shouldAutoJoin('', '')).toBe(false);
   });
 });

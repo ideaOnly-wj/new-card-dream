@@ -59,7 +59,7 @@ function closeConfig(): void {
 /** 邀请浮层：桌心二维码太小，跨桌扫不动，点开给一张够大的 */
 const inviteOpen = ref(false);
 const canShare = typeof navigator.share === 'function';
-/** 局域网 http 不是安全上下文，navigator.clipboard 不可用，退到 execCommand */
+/** http（非 HTTPS）不是安全上下文，navigator.clipboard 不可用，退到 execCommand */
 async function copyText(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try {

@@ -270,6 +270,10 @@ function bindRoom(roomId: string, playerId: string, joinUrl?: string, qr?: strin
   if (joinUrl) S.joinUrl = joinUrl;
   if (qr) S.qrDataUrl = qr;
   writeSession({ roomId, playerId, name: S.name });
+  // 邀请参数只用一次：进过房就抹掉，否则离开房间回到进房页会被自动再拉进去
+  if (new URLSearchParams(location.search).has('r')) {
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
 }
 
 export const socket = io({ autoConnect: false, reconnectionDelay: 600, reconnectionDelayMax: 3000 });

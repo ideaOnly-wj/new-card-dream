@@ -13,15 +13,33 @@ if (vv) {
   /** 键盘弹起：可视视口明显矮于布局视口，或已经矮到装不下整张牌桌 */
   const keyboardOpen = (): boolean =>
     coarse && (vv.height < 520 || window.innerHeight - vv.height > 120);
+  const root = document.documentElement;
+  let opened = false;
+  let h = 0;
+  let top = 0;
   const sync = (): void => {
     // 键盘动画中间态可能报 0，写入会让页面瞬间全黑，跳过
     if (!vv.height) return;
-    document.documentElement.style.setProperty('--app-h', `${Math.round(vv.height)}px`);
+    const open = keyboardOpen();
+    const nextH = open ? Math.round(vv.height) : 0;
     // iOS 键盘弹起时会把可视视口整体上推（offsetTop 变大），只改高度的话
     // .app 还停在文档顶部，会被顶到可见区域之外变成一片黑
-    document.documentElement.style.setProperty('--app-top', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+    const nextTop = open ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+    if (open === opened && nextH === h && nextTop === top) return;
+    opened = open;
+    h = nextH;
+    top = nextTop;
     // 牌桌据此收起座位区（座位是绝对定位，压扁后会盖住聊天输入条）
-    document.documentElement.toggleAttribute('data-kb', keyboardOpen());
+    root.toggleAttribute('data-kb', open);
+    // 键盘收起时交还 100dvh：否则滚动时地址栏伸缩、可视视口回弹的每一帧
+    // 都在改 .app 的尺寸和位移，整页跟着抖
+    if (!open) {
+      root.style.removeProperty('--app-h');
+      root.style.removeProperty('--app-top');
+      return;
+    }
+    root.style.setProperty('--app-h', `${nextH}px`);
+    root.style.setProperty('--app-top', `${nextTop}px`);
   };
   vv.addEventListener('resize', sync);
   // iOS 上键盘弹出时有时只更新滚动偏移，不补一次会漏掉状态

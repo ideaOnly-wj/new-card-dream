@@ -57,7 +57,7 @@ async function load(): Promise<void> {
     authed.value = true;
     error.value = '';
   } catch {
-    error.value = '连不上服务器，检查同一 WiFi';
+    error.value = '连不上服务器，检查网络';
   }
 }
 
@@ -79,7 +79,7 @@ async function login(): Promise<void> {
     loginPass.value = '';
     await load();
   } catch {
-    loginError.value = '连不上服务器，检查同一 WiFi';
+    loginError.value = '连不上服务器，检查网络';
   } finally {
     logging.value = false;
   }
@@ -121,7 +121,7 @@ async function changePassword(): Promise<void> {
     await logout();
     loginError.value = '密码已修改，请用新密码登录';
   } catch {
-    pwdError.value = '连不上服务器，检查同一 WiFi';
+    pwdError.value = '连不上服务器，检查网络';
   } finally {
     pwdBusy.value = false;
   }
@@ -281,7 +281,7 @@ onUnmounted(() => window.clearInterval(timer));
         </article>
       </template>
 
-      <p class="admin__foot">每 3 秒自动刷新 · 仅供可信内网使用</p>
+      <p class="admin__foot">每 3 秒自动刷新 · 仅限内部使用</p>
     </template>
 
     <form v-if="pwdOpen" class="admin__sheet" @submit.prevent="changePassword">
