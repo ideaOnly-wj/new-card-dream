@@ -128,6 +128,15 @@ export interface AdminRound {
   round: number;
   at: number;
   rows: Array<{ playerId: string; name: string; typeLabel: string; total: number }>;
+  detail?: {
+    config: GameConfig;
+    dealerId: string;
+    communityCard: Card;
+    trips: number;
+    straightFlushes: number;
+    rows: ResultRow[];
+    swapLog: SwapEntry[];
+  };
 }
 
 export interface AdminPlayer {

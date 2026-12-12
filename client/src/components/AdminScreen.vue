@@ -1,13 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import PlayingCard from './PlayingCard.vue';
-import { AdminRoom, AdminRound, AdminSnapshot, Card, Suit } from '../types';
-import { SUIT_CN, cups, rankLabel } from '../cards';
+import { AdminRoom, AdminSnapshot, Card, Suit } from '../types';
+import { SUIT_CN, rankLabel } from '../cards';
 
 /** 后台只读看板：手机竖屏查看全部房间的上帝视角、换牌与累计酒量 */
 const data = ref<AdminSnapshot | null>(null);
 const error = ref('');
 const openId = ref(new URLSearchParams(location.search).get('r') || '');
+const roomQuery = ref('');
+const roomPhase = ref('all');
+const historyQuery = ref('');
+const historyFrom = ref('');
+const historyTo = ref('');
+const historyPage = ref(1);
+const selectedRoundKey = ref('');
 const busyId = ref('');
 const authed = ref(false);
 const loginUser = ref('');
@@ -21,9 +28,6 @@ const confirmPass = ref('');
 const pwdError = ref('');
 const pwdBusy = ref(false);
 
-const totalCups = (r: AdminRoom): number =>
-  Math.round(r.history.reduce((s, h) => s + h.rows.reduce((x, row) => x + row.total, 0), 0) * 100) / 100;
-
 const cupsByPlayer = (r: AdminRoom): Array<{ id: string; name: string; cups: number }> => {
   const map = new Map<string, { id: string; name: string; cups: number }>();
   for (const h of r.history) {
@@ -35,7 +39,7 @@ const cupsByPlayer = (r: AdminRoom): Array<{ id: string; name: string; cups: num
     }
   }
   return [...map.values()]
-    .map((x) => ({ ...x, cups }))
+    .map((x) => ({ ...x }))
     .sort((a, b) => b.cups - a.cups);
 };
 
@@ -128,7 +132,7 @@ async function changePassword(): Promise<void> {
 }
 
 async function closeRoom(id: string): Promise<void> {
-  if (!confirm(`确认关闭房间 ${id}？所有人会被踢回进房页，记录不可恢复。`)) return;
+  if (!confirm(`确认关闭房间 ${id}？所有玩家会被移出；已结算历史保留，当前未结算局不会归档。`)) return;
   busyId.value = id;
   try {
     const res = await fetch(`/api/admin/close/${encodeURIComponent(id)}`, { method: 'POST' });
@@ -142,20 +146,24 @@ async function closeRoom(id: string): Promise<void> {
   }
 }
 
-const rooms = computed(() => data.value?.rooms ?? []);
-
-/** 已关闭房间的历史归档：按房间号分组 */
-const archived = computed(() => {
-  const live = new Set(rooms.value.map((r) => r.id));
-  const map = new Map<string, AdminRound[]>();
-  for (const h of data.value?.history ?? []) {
-    if (live.has(h.roomId)) continue;
-    const list = map.get(h.roomId) ?? [];
-    list.push(h);
-    map.set(h.roomId, list);
-  }
-  return [...map.entries()];
-});
+const rooms = computed(() => (data.value?.rooms ?? [])
+  .filter((r) => roomPhase.value === 'all' || r.phase === roomPhase.value)
+  .filter((r) => !roomQuery.value || `${r.id} ${r.hostName} ${r.players.map((p) => p.name).join(' ')}`.toLowerCase().includes(roomQuery.value.trim().toLowerCase()))
+  .sort((a, b) => b.lastActivity - a.lastActivity));
+const nextDayStart = (date: string): number => {
+  const next = new Date(`${date}T00:00:00`);
+  next.setDate(next.getDate() + 1);
+  return next.getTime();
+};
+const filteredHistory = computed(() => (data.value?.history ?? [])
+  .filter((h) => !historyQuery.value || `${h.roomId} ${h.rows.map((r) => r.name).join(' ')}`.toLowerCase().includes(historyQuery.value.trim().toLowerCase()))
+  .filter((h) => !historyFrom.value || h.at >= new Date(`${historyFrom.value}T00:00:00`).getTime())
+  .filter((h) => !historyTo.value || h.at < nextDayStart(historyTo.value))
+  .slice().reverse());
+const history = computed(() => filteredHistory.value.slice((historyPage.value - 1) * 20, historyPage.value * 20));
+const historyPages = computed(() => Math.max(1, Math.ceil(filteredHistory.value.length / 20)));
+watch([historyQuery, historyFrom, historyTo], () => { historyPage.value = 1; });
+const timeLabel = (at: number): string => new Date(at).toLocaleString();
 let timer: number | undefined;
 onMounted(() => {
   load();
@@ -196,12 +204,19 @@ onUnmounted(() => window.clearInterval(timer));
 
       <div v-if="data" class="admin__summary">
       <div><b>{{ data.totals.rooms }}</b><span>房间</span></div>
-      <div><b>{{ data.totals.players }}</b><span>在线真人</span></div>
+      <div><b>{{ data.totals.players }}</b><span>真人玩家</span></div>
       <div><b>{{ data.totals.rounds }}</b><span>已结算局</span></div>
       <div><b>{{ data.totals.cups }}</b><span>累计杯数</span></div>
     </div>
 
-    <p v-if="data && !rooms.length" class="admin__empty">当前没有房间。玩家建房后这里会自动出现。</p>
+    <div class="admin__filters">
+      <input v-model="roomQuery" aria-label="搜索房间或玩家" placeholder="搜索房间号 / 玩家" />
+      <select v-model="roomPhase" aria-label="筛选房间阶段">
+        <option value="all">全部阶段</option><option value="lobby">大厅</option><option value="playing">进行中</option><option value="result">结算</option>
+      </select>
+    </div>
+
+    <p v-if="data && !rooms.length" class="admin__empty">{{ roomQuery || roomPhase !== 'all' ? '没有符合条件的房间。' : '当前没有房间。玩家建房后这里会自动出现。' }}</p>
 
     <article v-for="room in rooms" :key="room.id" class="admin__room">
       <header class="admin__roomhead" @click="openId = openId === room.id ? '' : room.id">
@@ -214,7 +229,8 @@ onUnmounted(() => window.clearInterval(timer));
       </header>
 
       <template v-if="openId === room.id">
-        <p class="admin__line">房主 {{ room.hostName }} · 发牌 {{ room.dealerName }} · 当前 {{ room.currentName || '—' }}</p>
+        <p class="admin__line">房主 {{ room.hostName }} · 发牌 {{ room.dealerName }} · 当前 {{ room.currentName || '—' }} · 最近活动 {{ timeLabel(room.lastActivity) }}</p>
+        <p class="admin__line">管理视角会显示所有玩家手牌。</p>
         <p class="admin__line">底牌 <b>{{ cardText(room.community) }}</b> · 基数 {{ room.config.base }} · 换手牌 {{ room.config.swapHandUnits }}× / 换底牌 {{ room.config.swapCommunityUnits }}×</p>
 
         <div class="admin__sectiontitle">上帝视角 · 手牌与最优牌型</div>
@@ -244,8 +260,8 @@ onUnmounted(() => window.clearInterval(timer));
           </li>
         </ul>
 
-        <div class="admin__sectiontitle">累计酒量</div>
-        <p v-if="!room.history.length" class="admin__line">本月还没结算</p>
+        <div class="admin__sectiontitle">累计酒量（该房间已归档局）</div>
+        <p v-if="!room.history.length" class="admin__line">暂无已归档对局</p>
         <ul v-else class="admin__log">
           <li v-for="row in cupsByPlayer(room)" :key="row.id">{{ row.name }}：<b>{{ row.cups }}</b> 杯</li>
         </ul>
@@ -264,22 +280,45 @@ onUnmounted(() => window.clearInterval(timer));
       </template>
     </article>
 
-      <template v-if="archived.length">
-        <div class="admin__sectiontitle admin__archive-title">历史归档（房间已关闭）</div>
-        <article v-for="[roomId, list] in archived" :key="roomId" class="admin__room">
-          <header class="admin__roomhead">
-            <div class="admin__roomtitle">
-              <b>{{ roomId }}</b>
-              <span class="admin__meta">{{ list.length }} 局已结算</span>
-            </div>
-          </header>
-          <ul class="admin__log">
-            <li v-for="h in list" :key="h.round">
-              第 {{ h.round }} 局：{{ h.rows.map((r) => `${r.name} ${r.total}`).join(' · ') }}
-            </li>
-          </ul>
-        </article>
-      </template>
+      <div class="admin__sectiontitle admin__archive-title">历史对局 · {{ filteredHistory.length }} 局</div>
+      <div class="admin__filters">
+        <input v-model="historyQuery" aria-label="搜索历史房间或玩家" placeholder="按房间号 / 玩家搜索" />
+        <input v-model="historyFrom" type="date" aria-label="历史开始日期" />
+        <input v-model="historyTo" type="date" aria-label="历史结束日期" />
+      </div>
+      <p v-if="!history.length" class="admin__empty">暂无符合条件的历史对局。</p>
+      <article v-for="h in history" :key="`${h.roomId}:${h.round}`" class="admin__room">
+        <header class="admin__roomhead" @click="selectedRoundKey = selectedRoundKey === `${h.roomId}:${h.round}` ? '' : `${h.roomId}:${h.round}`">
+          <div class="admin__roomtitle"><b>{{ h.roomId }}</b><span class="admin__meta">第 {{ h.round }} 局 · {{ timeLabel(h.at) }}</span></div>
+          <span class="admin__chevron">{{ selectedRoundKey === `${h.roomId}:${h.round}` ? '收起' : '复盘' }}</span>
+        </header>
+        <template v-if="selectedRoundKey === `${h.roomId}:${h.round}`">
+          <p class="admin__line">{{ h.rows.map((r) => `${r.name} ${r.total} 杯`).join(' · ') }}</p>
+          <template v-if="h.detail">
+            <p class="admin__line">基数 {{ h.detail.config.base }} · 最小梯度 {{ h.detail.config.multipliers.join(' / ') }} · 底牌 {{ cardText(h.detail.communityCard) }} · 豹子 {{ h.detail.trips }} · 同花顺 {{ h.detail.straightFlushes }}</p>
+            <ul class="admin__players">
+              <li v-for="row in h.detail.rows" :key="row.playerId" class="admin__player">
+                <div class="admin__who"><b>{{ row.name }}</b><small>{{ row.typeLabel }}{{ row.isMin ? ' · 最小' : '' }}</small></div>
+                <div class="admin__cards">
+                  <PlayingCard :card="row.hole" size="result" corner-label="手" />
+                  <PlayingCard :card="row.community" size="result" corner-label="底" />
+                  <PlayingCard :card="row.fantasy" size="result" fantasy />
+                </div>
+                <div class="admin__stats">换牌 {{ row.swapCups }} 杯 · 开牌 {{ row.minCups }} 杯 · 加底 {{ row.bonus }} 杯 · 合计 {{ row.total }} 杯</div>
+              </li>
+            </ul>
+            <div class="admin__sectiontitle">换牌记录</div>
+            <p v-if="!h.detail.swapLog.length" class="admin__line">本局没有换牌。</p>
+            <ul v-else class="admin__log"><li v-for="(e, i) in h.detail.swapLog" :key="i">{{ e.playerName }} {{ e.type === 'swapHand' ? '换手牌' : '换底牌' }}：{{ cardText(e.before) }} → {{ cardText(e.after) }}</li></ul>
+          </template>
+          <p v-else class="admin__line">这是旧版归档记录，只保存了牌型和总酒量，没有牌面与结算拆分。</p>
+        </template>
+      </article>
+      <div v-if="filteredHistory.length > 20" class="admin__pagination">
+        <button class="btn btn--ghost btn--sm" :disabled="historyPage <= 1" @click="historyPage--">上一页</button>
+        <span>第 {{ historyPage }} / {{ historyPages }} 页</span>
+        <button class="btn btn--ghost btn--sm" :disabled="historyPage >= historyPages" @click="historyPage++">下一页</button>
+      </div>
 
       <p class="admin__foot">每 3 秒自动刷新 · 仅限内部使用</p>
     </template>

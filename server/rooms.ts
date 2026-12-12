@@ -78,6 +78,15 @@ export interface AdminRound {
   round: number;
   at: number;
   rows: Array<{ playerId: string; name: string; typeLabel: string; total: number }>;
+  detail?: {
+    config: GameConfig;
+    dealerId: string;
+    communityCard: Card;
+    trips: number;
+    straightFlushes: number;
+    rows: ResultRow[];
+    swapLog: SwapEntry[];
+  };
 }
 
 /** 后台上帝视角：所有手牌、最优牌型与换牌记录都可见 */
@@ -787,7 +796,15 @@ function computeResult(room: Room): ResultPayload {
     }));
     room.history.push({ roomId: room.id, round: room.round, at: Date.now(), rows: settled });
     if (room.history.length > 50) room.history.splice(0, room.history.length - 50);
-    saveRound(room.id, room.round, settled);
+    saveRound(room.id, room.round, settled, {
+      config: room.config,
+      dealerId: room.dealerId ?? room.hostId,
+      communityCard: room.communityCard,
+      trips: res.trips,
+      straightFlushes: res.straightFlushes,
+      rows,
+      swapLog: room.swapLog,
+    });
   }
 
   return {
@@ -904,7 +921,7 @@ export function removeRoom(roomId: string): void {
 /** 后台只读快照：遍历全部房间，摊开手牌与最优牌型（玩家视角看不到） */
 export function adminSnapshot(): AdminSnapshot {
   const all = [...rooms.values()];
-  const saved = loadRounds();
+  const saved = loadRounds() as unknown as AdminRound[];
   const historyOf = (roomId: string): AdminRound[] => saved.filter((h) => h.roomId === roomId);
   const view: AdminRoom[] = all.map((room) => ({
     id: room.id,

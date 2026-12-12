@@ -4,7 +4,7 @@ import http from 'node:http';
 import express from 'express';
 import { Server } from 'socket.io';
 import QRCode from 'qrcode';
-import { changePassword } from './adminDb';
+import { changePassword, logAdminAction } from './adminDb';
 import {
   checkLogin,
   clearFailures,
@@ -14,6 +14,7 @@ import {
   lockRemaining,
   noteFailure,
   readToken,
+  revokeAllSessions,
   requireAdmin,
   revokeSession,
 } from './adminAuth';
@@ -83,6 +84,7 @@ app.post('/api/admin/login', (req, res) => {
   clearFailures(ip);
   const { cookie } = issueSession();
   res.setHeader('Set-Cookie', cookie);
+  logAdminAction('login', null, ip);
   res.json({ ok: true });
 });
 
@@ -98,6 +100,8 @@ app.post('/api/admin/password', requireAdmin, (req, res) => {
     res.status(400).json({ error: '旧密码不对，或新密码需 4-64 位' });
     return;
   }
+  revokeAllSessions();
+  logAdminAction('password.change', null, clientIp(req));
   res.json({ ok: true });
 });
 
@@ -107,7 +111,12 @@ app.get('/api/admin/snapshot', requireAdmin, (_req, res) => {
 });
 
 app.post('/api/admin/close/:id', requireAdmin, (req, res) => {
-  const sockets = closeRoom(req.params.id);
+  const roomId = req.params.id;
+  if (!findRoom(roomId)) {
+    res.status(404).json({ error: '房间不存在或已关闭' });
+    return;
+  }
+  const sockets = closeRoom(roomId);
   for (const id of sockets) {
     io.to(id).emit('room:kicked', { message: '房间已被后台关闭' });
     const bind = io.sockets.sockets.get(id)?.data as SocketBinding | undefined;
@@ -116,9 +125,9 @@ app.post('/api/admin/close/:id', requireAdmin, (req, res) => {
       bind.playerId = undefined;
     }
   }
-  const roomId = req.params.id;
   clearBotTimer(roomId);
   clearTurnTimer(roomId);
+  logAdminAction('room.close', roomId, clientIp(req));
   res.json({ ok: true });
 });
 

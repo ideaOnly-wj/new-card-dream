@@ -5,6 +5,7 @@ import Database from 'better-sqlite3';
 
 /** 与 AdminRound 同形，独立定义避免循环依赖 */
 type ResultRow = { playerId: string; name: string; typeLabel: string; total: number };
+type RoundDetail = Record<string, unknown>;
 
 /** 单文件 SQLite，放在项目根的 data/ 下，服务重启后账号与历史都还在 */
 const DB_PATH = process.env.ADMIN_DB_PATH || path.resolve(process.cwd(), 'data', 'admin.db');
@@ -27,7 +28,17 @@ db.exec(`
     rows TEXT NOT NULL,
     PRIMARY KEY (room_id, round)
   );
+  CREATE TABLE IF NOT EXISTS admin_audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT,
+    source TEXT
+  );
 `);
+if (!(db.pragma('table_info(rounds)') as Array<{ name: string }>).some((column) => column.name === 'detail_json')) {
+  db.exec('ALTER TABLE rounds ADD COLUMN detail_json TEXT');
+}
 
 interface AdminRow {
   username: string;
@@ -82,23 +93,30 @@ export function checkAdmin(user: unknown, password: unknown): boolean {
 }
 
 /** 结算落库：同一局重复调用不覆盖，保持首次结算时间 */
-export function saveRound(roomId: string, round: number, rows: ResultRow[]): void {
+export function saveRound(roomId: string, round: number, rows: ResultRow[], detail?: RoundDetail): void {
   db.prepare(
-    'INSERT OR IGNORE INTO rounds (room_id, round, at, rows) VALUES (?, ?, ?, ?)'
-  ).run(roomId, round, Date.now(), JSON.stringify(rows));
+    'INSERT OR IGNORE INTO rounds (room_id, round, at, rows, detail_json) VALUES (?, ?, ?, ?, ?)'
+  ).run(roomId, round, Date.now(), JSON.stringify(rows), detail ? JSON.stringify(detail) : null);
 }
 
-export function loadRounds(): Array<{ roomId: string; round: number; at: number; rows: ResultRow[] }> {
-  const rows = db.prepare('SELECT room_id, round, at, rows FROM rounds ORDER BY at, round').all() as Array<{
+export function logAdminAction(action: string, target: string | null, source: string): void {
+  db.prepare('INSERT INTO admin_audit_logs (at, action, target, source) VALUES (?, ?, ?, ?)')
+    .run(Date.now(), action, target, source);
+}
+
+export function loadRounds(): Array<{ roomId: string; round: number; at: number; rows: ResultRow[]; detail?: RoundDetail }> {
+  const rows = db.prepare('SELECT room_id, round, at, rows, detail_json FROM rounds ORDER BY at, round').all() as Array<{
     room_id: string;
     round: number;
     at: number;
     rows: string;
+    detail_json: string | null;
   }>;
   return rows.map((r) => ({
     round: r.round,
     at: r.at,
     rows: JSON.parse(r.rows) as ResultRow[],
     roomId: r.room_id,
+    ...(r.detail_json ? { detail: JSON.parse(r.detail_json) as RoundDetail } : {}),
   }));
 }

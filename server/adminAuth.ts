@@ -46,6 +46,9 @@ export function ensureAdmin(): void {
   if (!hasAdmin()) {
     setAdmin(process.env.ADMIN_USER || ADMIN_USER, process.env.ADMIN_PASSWORD || ADMIN_PASSWORD);
   }
+  if (process.env.NODE_ENV === 'production' && checkAdmin(ADMIN_USER, ADMIN_PASSWORD)) {
+    console.warn('后台仍在使用默认账号密码 admin/admin；请登录后台立即修改密码。');
+  }
 }
 
 /** 账号密码都从库校验 */
@@ -85,6 +88,10 @@ export function validSession(token: string | undefined): boolean {
 
 export function revokeSession(token: string | undefined): void {
   if (token) sessions.delete(token);
+}
+
+export function revokeAllSessions(): void {
+  sessions.clear();
 }
 
 /** 后台只允许已登录的 cookie 访问 */
