@@ -3410,3 +3410,70 @@ body {
 .admin__sheetbox .field input { flex: 1; width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; outline: none; }
 .admin__sheetactions { display: flex; gap: 8px; }
 .admin__sheetactions .btn { flex: 1; }
+
+/* 管理后台使用常规宽屏工作区，玩家页面仍保持手机牌桌尺寸 */
+.app--admin { width: 100%; max-width: none; height: 100dvh; border-radius: 0; overflow: hidden; transform: none; box-shadow: none; }
+.screen--admin { width: 100%; max-width: 1120px; margin: 0 auto; gap: 14px; padding: 24px 28px calc(24px + env(safe-area-inset-bottom)); }
+.admin__head { position: sticky; top: 0; z-index: 5; margin: -24px -28px 0; padding: 18px 28px 14px; border-bottom: 1px solid rgba(232, 193, 105, .16); background: var(--felt-lo); }
+.admin__head h1 { font-size: 22px; }
+.admin__nav { display: flex; gap: 6px; padding: 6px; border: 1px solid rgba(232, 193, 105, .16); border-radius: 12px; background: var(--felt-lo); }
+.admin__nav button { flex: 1 0 auto; min-height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.admin__nav button.is-active { background: rgba(232, 193, 105, .14); color: var(--gold); font-weight: 700; }
+.admin__panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.admin__summary { gap: 10px; }
+.admin__summary > div { align-items: flex-start; padding: 14px 16px; }
+.admin__summary b { font-size: 21px; }
+.admin__summary span { font-size: 12px; }
+.admin__filters input, .admin__filters select { height: 44px; font-size: 13px; }
+.admin__date { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--muted); font-size: 11px; }
+.admin__date input { flex: none; width: 100%; min-width: 0; }
+.admin__room { border-radius: 12px; }
+.admin__sectiontitle { margin: 8px 0 2px; padding: 12px 0 7px; border-bottom: 1px solid rgba(232, 193, 105, .14); font-size: 13px; font-weight: 700; }
+.admin__event { padding: 12px 14px; }
+.admin__eventhead b { font-size: 13px; }
+.admin__event p, .admin__event small { font-size: 12px; }
+.admin__login { width: min(100%, 420px); align-self: center; margin: auto; padding: 0; }
+.admin__sheet { position: fixed; }
+
+@media (max-width: 600px) {
+  .app--admin { min-height: 100dvh; }
+  .screen--admin { gap: 12px; padding: calc(12px + env(safe-area-inset-top)) 12px calc(18px + env(safe-area-inset-bottom)); }
+  .admin__head { margin: calc(-12px - env(safe-area-inset-top)) -12px 0; padding: calc(12px + env(safe-area-inset-top)) 12px 10px; }
+  .admin__head h1 { font-size: 19px; }
+  .admin__nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 -2px; gap: 4px; }
+  .admin__nav button { min-width: 0; min-height: 38px; padding: 0 2px; font-size: 11px; }
+  .admin__actions { gap: 5px; }
+  .admin__actions .btn { min-height: 36px; padding: 0 10px; font-size: 11px; }
+  .admin__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .admin__summary > div { padding: 10px 12px; }
+  .admin__summary b { font-size: 19px; }
+  .admin__filters { gap: 7px; }
+  .admin__filters--rooms { flex-direction: column; }
+  .admin__filters--rooms input, .admin__filters--rooms select { flex: none; width: 100%; }
+  .admin__filters--history { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .admin__filters--history input:first-child { grid-column: 1 / -1; }
+  .admin__filters input, .admin__filters select { width: 100%; min-width: 0; height: 42px; padding: 0 9px; font-size: 12px; }
+  .admin__roomhead { padding: 11px 10px; }
+  .admin__roomtitle { gap: 5px; }
+  .admin__roomtitle > b { font-size: 15px; }
+  .admin__meta { font-size: 10px; }
+  .admin__line { padding: 8px 10px; overflow-wrap: anywhere; }
+  .admin__sectiontitle { margin: 6px 0 2px; padding-top: 10px; }
+  .admin__players { padding-right: 10px; padding-left: 10px; }
+  .admin__player { grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 6px; }
+  .admin__who { min-width: 0; flex-wrap: wrap; }
+  .admin__who b { overflow-wrap: anywhere; }
+  .admin__cards { gap: 3px; }
+  .admin__event { padding: 10px; }
+  .admin__eventhead { flex-wrap: wrap; }
+  .admin__eventhead time { margin-left: auto; }
+  .admin__pagination { gap: 8px; }
+  .admin__pagination .btn { padding: 0 9px; }
+  .admin__sheet { align-items: flex-end; padding: 12px; }
+  .admin__sheetbox { padding: 18px 14px calc(14px + env(safe-area-inset-bottom)); }
+}
+
+@media (min-width: 900px) {
+  .admin__filters--rooms { max-width: 720px; }
+  .admin__filters--history { display: grid; grid-template-columns: minmax(280px, 1fr) 180px 180px; }
+}

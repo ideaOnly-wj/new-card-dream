@@ -6,6 +6,8 @@ import { SUIT_CN, rankLabel } from '../cards';
 
 /** 后台只读看板：手机竖屏查看全部房间的上帝视角、换牌与累计酒量 */
 const data = ref<AdminSnapshot | null>(null);
+const adminSection = ref<'rooms' | 'history' | 'business' | 'access'>('rooms');
+const screenEl = ref<HTMLElement | null>(null);
 const error = ref('');
 const openId = ref(new URLSearchParams(location.search).get('r') || '');
 const roomQuery = ref('');
@@ -13,7 +15,10 @@ const roomPhase = ref('all');
 const historyQuery = ref('');
 const historyFrom = ref('');
 const historyTo = ref('');
+const roomPage = ref(1);
 const historyPage = ref(1);
+const businessPage = ref(1);
+const accessPage = ref(1);
 const selectedRoundKey = ref('');
 const busyId = ref('');
 const authed = ref(false);
@@ -156,10 +161,12 @@ async function closeRoom(id: string): Promise<void> {
   }
 }
 
-const rooms = computed(() => (data.value?.rooms ?? [])
+const filteredRooms = computed(() => (data.value?.rooms ?? [])
   .filter((r) => roomPhase.value === 'all' || r.phase === roomPhase.value)
   .filter((r) => !roomQuery.value || `${r.id} ${r.hostName} ${r.players.map((p) => p.name).join(' ')}`.toLowerCase().includes(roomQuery.value.trim().toLowerCase()))
   .sort((a, b) => b.lastActivity - a.lastActivity));
+const rooms = computed(() => filteredRooms.value.slice((roomPage.value - 1) * 20, roomPage.value * 20));
+const roomPages = computed(() => Math.max(1, Math.ceil(filteredRooms.value.length / 20)));
 const nextDayStart = (date: string): number => {
   const next = new Date(`${date}T00:00:00`);
   next.setDate(next.getDate() + 1);
@@ -172,6 +179,15 @@ const filteredHistory = computed(() => (data.value?.history ?? [])
   .slice().reverse());
 const history = computed(() => filteredHistory.value.slice((historyPage.value - 1) * 20, historyPage.value * 20));
 const historyPages = computed(() => Math.max(1, Math.ceil(filteredHistory.value.length / 20)));
+const businessLogs = computed(() => (data.value?.businessLogs ?? []).slice((businessPage.value - 1) * 20, businessPage.value * 20));
+const businessPages = computed(() => Math.max(1, Math.ceil((data.value?.businessLogs.length ?? 0) / 20)));
+const roomAccessLogs = computed(() => (data.value?.roomAccessLogs ?? []).slice((accessPage.value - 1) * 20, accessPage.value * 20));
+const accessPages = computed(() => Math.max(1, Math.ceil((data.value?.roomAccessLogs.length ?? 0) / 20)));
+function switchSection(section: typeof adminSection.value): void {
+  adminSection.value = section;
+  screenEl.value?.scrollTo(0, 0);
+}
+watch([roomQuery, roomPhase], () => { roomPage.value = 1; });
 watch([historyQuery, historyFrom, historyTo], () => { historyPage.value = 1; });
 const timeLabel = (at: number): string => new Date(at).toLocaleString();
 let timer: number | undefined;
@@ -185,7 +201,7 @@ onUnmounted(() => window.clearInterval(timer));
 </script>
 
 <template>
-  <section class="screen screen--admin">
+  <section ref="screenEl" class="screen screen--admin">
     <form v-if="!authed" class="admin__login" @submit.prevent="login">
       <h1>后台登录</h1>
       <label class="field">
@@ -219,7 +235,15 @@ onUnmounted(() => window.clearInterval(timer));
       <div><b>{{ data.totals.cups }}</b><span>累计杯数</span></div>
     </div>
 
-    <div class="admin__filters">
+    <nav class="admin__nav" aria-label="后台功能">
+      <button type="button" :class="{ 'is-active': adminSection === 'rooms' }" @click="switchSection('rooms')">房间管理</button>
+      <button type="button" :class="{ 'is-active': adminSection === 'history' }" @click="switchSection('history')">历史对局</button>
+      <button type="button" :class="{ 'is-active': adminSection === 'business' }" @click="switchSection('business')">业务日志</button>
+      <button type="button" :class="{ 'is-active': adminSection === 'access' }" @click="switchSection('access')">进房日志</button>
+    </nav>
+
+    <section v-if="adminSection === 'rooms'" class="admin__panel" aria-label="房间管理">
+    <div class="admin__filters admin__filters--rooms">
       <input v-model="roomQuery" aria-label="搜索房间或玩家" placeholder="搜索房间号 / 玩家" />
       <select v-model="roomPhase" aria-label="筛选房间阶段">
         <option value="all">全部阶段</option><option value="lobby">大厅</option><option value="playing">进行中</option><option value="result">结算</option>
@@ -289,12 +313,19 @@ onUnmounted(() => window.clearInterval(timer));
         </button>
       </template>
     </article>
+    <div v-if="filteredRooms.length > 20" class="admin__pagination">
+      <button class="btn btn--ghost btn--sm" :disabled="roomPage <= 1" @click="roomPage--">上一页</button>
+      <span>第 {{ roomPage }} / {{ roomPages }} 页 · {{ filteredRooms.length }} 个房间</span>
+      <button class="btn btn--ghost btn--sm" :disabled="roomPage >= roomPages" @click="roomPage++">下一页</button>
+    </div>
+    </section>
 
+    <section v-if="adminSection === 'history'" class="admin__panel" aria-label="历史对局">
       <div class="admin__sectiontitle admin__archive-title">历史对局 · {{ filteredHistory.length }} 局</div>
-      <div class="admin__filters">
+      <div class="admin__filters admin__filters--history">
         <input v-model="historyQuery" aria-label="搜索历史房间或玩家" placeholder="按房间号 / 玩家搜索" />
-        <input v-model="historyFrom" type="date" aria-label="历史开始日期" />
-        <input v-model="historyTo" type="date" aria-label="历史结束日期" />
+        <label class="admin__date">开始日期<input v-model="historyFrom" type="date" aria-label="历史开始日期" /></label>
+        <label class="admin__date">结束日期<input v-model="historyTo" type="date" aria-label="历史结束日期" /></label>
       </div>
       <p v-if="!history.length" class="admin__empty">暂无符合条件的历史对局。</p>
       <article v-for="h in history" :key="`${h.roomId}:${h.round}`" class="admin__room">
@@ -329,18 +360,27 @@ onUnmounted(() => window.clearInterval(timer));
         <span>第 {{ historyPage }} / {{ historyPages }} 页</span>
         <button class="btn btn--ghost btn--sm" :disabled="historyPage >= historyPages" @click="historyPage++">下一页</button>
       </div>
+    </section>
 
+    <section v-if="adminSection === 'business'" class="admin__panel" aria-label="业务日志">
       <div class="admin__sectiontitle admin__archive-title">业务日志 · 最近 {{ data.businessLogs.length }} 条</div>
       <p v-if="!data.businessLogs.length" class="admin__empty">暂无业务日志。</p>
-      <article v-for="entry in data.businessLogs" :key="`business:${entry.id}`" class="admin__event">
+      <article v-for="entry in businessLogs" :key="`business:${entry.id}`" class="admin__event">
         <div class="admin__eventhead"><b>{{ businessEventLabel(entry.event) }}</b><time>{{ timeLabel(entry.at) }}</time></div>
         <p>{{ entry.playerName || '系统' }}<template v-if="entry.roomId"> · 房间 {{ entry.roomId }}</template></p>
         <small v-if="entry.detail">{{ entry.detail }}</small>
       </article>
+      <div v-if="data.businessLogs.length > 20" class="admin__pagination">
+        <button class="btn btn--ghost btn--sm" :disabled="businessPage <= 1" @click="businessPage--">上一页</button>
+        <span>第 {{ businessPage }} / {{ businessPages }} 页</span>
+        <button class="btn btn--ghost btn--sm" :disabled="businessPage >= businessPages" @click="businessPage++">下一页</button>
+      </div>
+    </section>
 
+    <section v-if="adminSection === 'access'" class="admin__panel" aria-label="创建与加入房间日志">
       <div class="admin__sectiontitle admin__archive-title">创建 / 加入房间日志 · 最近 {{ data.roomAccessLogs.length }} 条</div>
       <p v-if="!data.roomAccessLogs.length" class="admin__empty">暂无创建或加入房间记录。</p>
-      <article v-for="entry in data.roomAccessLogs" :key="`access:${entry.id}`" class="admin__event">
+      <article v-for="entry in roomAccessLogs" :key="`access:${entry.id}`" class="admin__event">
         <div class="admin__eventhead">
           <b>{{ accessActionLabel(entry.action) }} · {{ entry.result === 'success' ? '成功' : '失败' }}</b>
           <time>{{ timeLabel(entry.at) }}</time>
@@ -351,6 +391,12 @@ onUnmounted(() => window.clearInterval(timer));
         <small v-if="entry.detail">结果：{{ entry.detail }}</small>
         <small v-if="entry.userAgent" class="admin__ua" :title="entry.userAgent">浏览器：{{ entry.userAgent }}</small>
       </article>
+      <div v-if="data.roomAccessLogs.length > 20" class="admin__pagination">
+        <button class="btn btn--ghost btn--sm" :disabled="accessPage <= 1" @click="accessPage--">上一页</button>
+        <span>第 {{ accessPage }} / {{ accessPages }} 页</span>
+        <button class="btn btn--ghost btn--sm" :disabled="accessPage >= accessPages" @click="accessPage++">下一页</button>
+      </div>
+    </section>
 
       <p class="admin__foot">每 3 秒自动刷新 · 仅限内部使用</p>
     </template>

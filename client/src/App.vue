@@ -15,7 +15,7 @@ const isAdmin = location.pathname.replace(/\/$/, '') === '/admin';
 </script>
 
 <template>
-  <div class="app">
+  <div class="app" :class="{ 'app--admin': isAdmin }">
     <AdminScreen v-if="isAdmin" />
     <template v-else>
     <!-- 个人设置：所有页面共用的固定入口 -->
