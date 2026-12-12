@@ -48,6 +48,16 @@ const cardText = (c: Card | null): string => (c ? `${SUIT_CN[c.s as Suit]}${rank
 const phaseLabel = (p: AdminRoom['phase']): string =>
   p === 'lobby' ? '大厅' : p === 'playing' ? '进行中' : '结算';
 
+const businessEventLabel = (event: string): string => ({
+  'room.create': '创建房间', 'room.join': '加入房间', 'room.leave': '离开房间',
+  'room.bot.add': '添加机器人', 'room.player.remove': '移出玩家', 'room.profile.update': '修改个人资料',
+  'room.seat.request': '申请换座', 'room.seat.resolve': '处理换座申请', 'room.host.transfer': '转让房主',
+  'room.seat.swap': '调整座位', 'room.config.update': '修改房间设置', 'game.start': '开始游戏',
+  'game.swapHand': '更换手牌', 'game.swapHandAccept': '确认更换手牌', 'game.swapCommunity': '更换底牌',
+  'game.pass': '过牌', 'game.look': '查看手牌', 'game.next': '开始下一局', 'game.lobby': '返回大厅',
+} as Record<string, string>)[event] ?? event;
+const accessActionLabel = (action: string): string => action === 'create' ? '创建房间' : '加入房间';
+
 async function load(): Promise<void> {
   try {
     const res = await fetch('/api/admin/snapshot', { cache: 'no-store' });
@@ -319,6 +329,28 @@ onUnmounted(() => window.clearInterval(timer));
         <span>第 {{ historyPage }} / {{ historyPages }} 页</span>
         <button class="btn btn--ghost btn--sm" :disabled="historyPage >= historyPages" @click="historyPage++">下一页</button>
       </div>
+
+      <div class="admin__sectiontitle admin__archive-title">业务日志 · 最近 {{ data.businessLogs.length }} 条</div>
+      <p v-if="!data.businessLogs.length" class="admin__empty">暂无业务日志。</p>
+      <article v-for="entry in data.businessLogs" :key="`business:${entry.id}`" class="admin__event">
+        <div class="admin__eventhead"><b>{{ businessEventLabel(entry.event) }}</b><time>{{ timeLabel(entry.at) }}</time></div>
+        <p>{{ entry.playerName || '系统' }}<template v-if="entry.roomId"> · 房间 {{ entry.roomId }}</template></p>
+        <small v-if="entry.detail">{{ entry.detail }}</small>
+      </article>
+
+      <div class="admin__sectiontitle admin__archive-title">创建 / 加入房间日志 · 最近 {{ data.roomAccessLogs.length }} 条</div>
+      <p v-if="!data.roomAccessLogs.length" class="admin__empty">暂无创建或加入房间记录。</p>
+      <article v-for="entry in data.roomAccessLogs" :key="`access:${entry.id}`" class="admin__event">
+        <div class="admin__eventhead">
+          <b>{{ accessActionLabel(entry.action) }} · {{ entry.result === 'success' ? '成功' : '失败' }}</b>
+          <time>{{ timeLabel(entry.at) }}</time>
+        </div>
+        <p>{{ entry.playerName || '未提供昵称' }}<template v-if="entry.roomId"> · 房间 {{ entry.roomId }}</template></p>
+        <p>IP {{ entry.ip }} · 位置 {{ entry.location }}</p>
+        <p>设备 {{ entry.device }}</p>
+        <small v-if="entry.detail">结果：{{ entry.detail }}</small>
+        <small v-if="entry.userAgent" class="admin__ua" :title="entry.userAgent">浏览器：{{ entry.userAgent }}</small>
+      </article>
 
       <p class="admin__foot">每 3 秒自动刷新 · 仅限内部使用</p>
     </template>

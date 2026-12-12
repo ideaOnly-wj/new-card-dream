@@ -234,7 +234,7 @@ function setCountdown(on: boolean): void {
     <button type="button" class="cornerbtn" @click="askLeave">离开</button>
     <div class="lobby__scroll">
       <div class="lobby__top">
-        <h2 class="roomno">{{ S.roomId }}</h2>
+        <h2 class="roomno">房间 {{ S.roomId }}</h2>
         <span class="lobby__count">{{ players.length }}/8 人</span>
         <button type="button" class="lobby__invite" @click="inviteOpen = true">邀请</button>
       </div>
@@ -267,7 +267,6 @@ function setCountdown(on: boolean): void {
         >
           <img v-if="S.qrDataUrl" :src="S.qrDataUrl" alt="" />
           <span v-else>二维码生成中…</span>
-          <span v-if="S.qrDataUrl" class="qr__zoom" aria-hidden="true">点开邀请</span>
         </button>
         <ul class="seats seats--tight">
           <li

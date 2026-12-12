@@ -503,13 +503,15 @@ body {
 }
 .qr__note { margin: 2px 0 0; text-align: center; font-size: 10px; color: var(--muted); }
 
-/* 大厅围桌：沿用局内的椭圆座位布局 */
+/* 大厅不画圆形桌布，仅保留椭圆座位布局 */
 .table-felt.lobby__felt {
   flex: 1 1 240px;
   min-height: 210px;
   height: auto;
   margin: 2px 0 0;
 }
+/* 删除大厅的圆形/椭圆桌子：去掉通用桌面伪元素绘制的桌布 */
+.table-felt.lobby__felt::before { display: none; }
 /* 二维码躺进桌心椭圆里：点开给一张够大的，跨桌也能扫 */
 .lobby__felt .qr {
   position: absolute;
@@ -527,17 +529,6 @@ body {
 }
 .lobby__felt .qr:active { transform: translate(-50%, -50%) scale(.96); }
 .lobby__felt .qr img { display: block; width: 84px; height: 84px; }
-.lobby__felt .qr__zoom {
-  position: absolute;
-  left: 50%;
-  bottom: -15px;
-  transform: translateX(-50%);
-  font-size: 9px;
-  letter-spacing: .08em;
-  color: var(--muted);
-  white-space: nowrap;
-  pointer-events: none;
-}
 .lobby__felt .qr--loading {
   display: grid;
   place-items: center;
@@ -3390,6 +3381,13 @@ body {
 .admin__log { margin: 0; padding: 4px 22px 8px; list-style: disc; }
 .admin__log li { padding: 2px 0; font-size: 11px; line-height: 1.5; color: var(--muted); }
 .admin__log b { color: var(--gold); }
+.admin__event { flex: none; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .07); border-radius: 12px; background: rgba(var(--chip-rgb), .35); }
+.admin__eventhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.admin__eventhead b { color: var(--gold); font-size: 12px; }
+.admin__eventhead time { flex: none; color: var(--muted); font-size: 10px; }
+.admin__event p { margin: 5px 0 0; color: var(--ink); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.admin__event small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.admin__event .admin__ua { max-height: 3em; overflow: hidden; }
 .admin__close { margin: 8px 12px 12px; width: calc(100% - 24px); color: #ff9a9a; }
 .admin__foot { margin: 4px 0 0; font-size: 10px; color: var(--muted); text-align: center; }
 

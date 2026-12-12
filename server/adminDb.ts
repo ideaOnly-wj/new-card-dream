@@ -7,6 +7,30 @@ import Database from 'better-sqlite3';
 type ResultRow = { playerId: string; name: string; typeLabel: string; total: number };
 type RoundDetail = Record<string, unknown>;
 
+export interface BusinessLog {
+  id: number;
+  at: number;
+  event: string;
+  roomId: string | null;
+  playerId: string | null;
+  playerName: string | null;
+  detail: string | null;
+}
+
+export interface RoomAccessLog {
+  id: number;
+  at: number;
+  action: string;
+  result: string;
+  roomId: string | null;
+  playerName: string | null;
+  ip: string;
+  location: string;
+  device: string;
+  userAgent: string;
+  detail: string | null;
+}
+
 /** 单文件 SQLite，放在项目根的 data/ 下，服务重启后账号与历史都还在 */
 const DB_PATH = process.env.ADMIN_DB_PATH || path.resolve(process.cwd(), 'data', 'admin.db');
 const dir = path.dirname(DB_PATH);
@@ -35,6 +59,30 @@ db.exec(`
     target TEXT,
     source TEXT
   );
+  CREATE TABLE IF NOT EXISTS business_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    event TEXT NOT NULL,
+    room_id TEXT,
+    player_id TEXT,
+    player_name TEXT,
+    detail TEXT
+  );
+  CREATE INDEX IF NOT EXISTS business_logs_at ON business_logs (at DESC);
+  CREATE TABLE IF NOT EXISTS room_access_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    result TEXT NOT NULL,
+    room_id TEXT,
+    player_name TEXT,
+    ip TEXT NOT NULL,
+    location TEXT NOT NULL,
+    device TEXT NOT NULL,
+    user_agent TEXT NOT NULL,
+    detail TEXT
+  );
+  CREATE INDEX IF NOT EXISTS room_access_logs_at ON room_access_logs (at DESC);
 `);
 if (!(db.pragma('table_info(rounds)') as Array<{ name: string }>).some((column) => column.name === 'detail_json')) {
   db.exec('ALTER TABLE rounds ADD COLUMN detail_json TEXT');
@@ -102,6 +150,39 @@ export function saveRound(roomId: string, round: number, rows: ResultRow[], deta
 export function logAdminAction(action: string, target: string | null, source: string): void {
   db.prepare('INSERT INTO admin_audit_logs (at, action, target, source) VALUES (?, ?, ?, ?)')
     .run(Date.now(), action, target, source);
+}
+
+export function logBusinessEvent(
+  event: string,
+  roomId: string | null,
+  playerId: string | null,
+  playerName: string | null,
+  detail?: string
+): void {
+  db.prepare('INSERT INTO business_logs (at, event, room_id, player_id, player_name, detail) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(Date.now(), event, roomId, playerId, playerName, detail ?? null);
+  db.exec('DELETE FROM business_logs WHERE id NOT IN (SELECT id FROM business_logs ORDER BY id DESC LIMIT 10000)');
+}
+
+export function logRoomAccess(entry: Omit<RoomAccessLog, 'id' | 'at'>): void {
+  db.prepare(`INSERT INTO room_access_logs
+    (at, action, result, room_id, player_name, ip, location, device, user_agent, detail)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    Date.now(), entry.action, entry.result, entry.roomId, entry.playerName, entry.ip,
+    entry.location, entry.device, entry.userAgent, entry.detail
+  );
+  db.exec('DELETE FROM room_access_logs WHERE id NOT IN (SELECT id FROM room_access_logs ORDER BY id DESC LIMIT 10000)');
+}
+
+export function loadBusinessLogs(): BusinessLog[] {
+  return db.prepare('SELECT id, at, event, room_id AS roomId, player_id AS playerId, player_name AS playerName, detail FROM business_logs ORDER BY id DESC LIMIT 300')
+    .all() as BusinessLog[];
+}
+
+export function loadRoomAccessLogs(): RoomAccessLog[] {
+  return db.prepare(`SELECT id, at, action, result, room_id AS roomId, player_name AS playerName,
+    ip, location, device, user_agent AS userAgent, detail FROM room_access_logs ORDER BY id DESC LIMIT 300`)
+    .all() as RoomAccessLog[];
 }
 
 export function loadRounds(): Array<{ roomId: string; round: number; at: number; rows: ResultRow[]; detail?: RoundDetail }> {

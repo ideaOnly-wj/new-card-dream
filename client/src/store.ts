@@ -91,7 +91,7 @@ export const S = reactive({
   name: cachedName,
 
   config: {
-    base: 0.5,
+    base: 1,
     multipliers: [6],
     swapHandUnits: 1,
     swapCommunityUnits: 2,
@@ -375,6 +375,32 @@ export function finishShowdown(): void {
   S.screen = 'result';
 }
 
+async function roomClientInfo(): Promise<Record<string, unknown>> {
+  const nav = navigator as Navigator & {
+    userAgentData?: {
+      mobile?: boolean;
+      platform?: string;
+      getHighEntropyValues?: (hints: string[]) => Promise<{ model?: string; platformVersion?: string }>;
+    };
+  };
+  const uaData = nav.userAgentData;
+  const high = uaData?.getHighEntropyValues
+    ? await uaData.getHighEntropyValues(['model', 'platformVersion']).catch(() => ({}))
+    : {};
+  const ua = navigator.userAgent;
+  const androidModel = ua.match(/Android[^;)]*;\s*([^;)]+)/i)?.[1]?.trim();
+  const model = high?.model || androidModel || (/iPhone/i.test(ua) ? 'iPhone' : /iPad/i.test(ua) ? 'iPad' : '未知设备');
+  return {
+    model,
+    platform: [uaData?.platform || navigator.platform, high?.platformVersion].filter(Boolean).join(' '),
+    mobile: uaData?.mobile ?? /Android|iPhone|iPad|Mobile/i.test(ua),
+    browser: ua,
+    screen: `${screen.width}×${screen.height}`,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    language: navigator.language,
+  };
+}
+
 export function createRoom(name: string): void {
   S.name = name;
   try {
@@ -383,7 +409,7 @@ export function createRoom(name: string): void {
     /* ignore */
   }
   startEntering('create');
-  socket.emit('room:create', { name });
+  void roomClientInfo().then((clientInfo) => socket.emit('room:create', { name, clientInfo }));
 }
 
 export function addBot(): void {
@@ -428,7 +454,7 @@ export function joinRoom(name: string, roomId: string): void {
     /* ignore */
   }
   startEntering('join');
-  socket.emit('room:join', { roomId, name });
+  void roomClientInfo().then((clientInfo) => socket.emit('room:join', { roomId, name, clientInfo }));
 }
 
 export function updateConfig(config: GameConfig): void {

@@ -175,4 +175,30 @@ export interface AdminSnapshot {
   /** 全部已结算局（含已关闭房间），前端据此展示归档 */
   history: AdminRound[];
   totals: { rooms: number; players: number; rounds: number; cups: number };
+  businessLogs: BusinessLog[];
+  roomAccessLogs: RoomAccessLog[];
+}
+
+export interface BusinessLog {
+  id: number;
+  at: number;
+  event: string;
+  roomId: string | null;
+  playerId: string | null;
+  playerName: string | null;
+  detail: string | null;
+}
+
+export interface RoomAccessLog {
+  id: number;
+  at: number;
+  action: string;
+  result: string;
+  roomId: string | null;
+  playerName: string | null;
+  ip: string;
+  location: string;
+  device: string;
+  userAgent: string;
+  detail: string | null;
 }

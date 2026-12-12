@@ -1,10 +1,11 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import http from 'node:http';
+import { isIP } from 'node:net';
 import express from 'express';
-import { Server } from 'socket.io';
+import { Server, Socket } from 'socket.io';
 import QRCode from 'qrcode';
-import { changePassword, logAdminAction } from './adminDb';
+import { changePassword, loadBusinessLogs, loadRoomAccessLogs, logAdminAction, logBusinessEvent, logRoomAccess } from './adminDb';
 import {
   checkLogin,
   clearFailures,
@@ -126,7 +127,7 @@ app.post('/api/admin/password', requireAdmin, (req, res) => {
 
 // 后台看板：只读快照，含上帝视角手牌；关房要先通知客户端再清定时器
 app.get('/api/admin/snapshot', requireAdmin, (_req, res) => {
-  res.json(adminSnapshot());
+  res.json({ ...adminSnapshot(), businessLogs: loadBusinessLogs(), roomAccessLogs: loadRoomAccessLogs() });
 });
 
 app.post('/api/admin/close/:id', requireAdmin, (req, res) => {
@@ -268,12 +269,64 @@ interface SocketBinding {
   playerId?: string;
 }
 
+function headerValue(socket: Socket, name: string): string {
+  const value = socket.handshake.headers[name];
+  return (Array.isArray(value) ? value[0] : value)?.split(',')[0]?.trim() ?? '';
+}
+
+function socketIp(socket: Socket): string {
+  const candidates = [
+    headerValue(socket, 'cf-connecting-ip'),
+    headerValue(socket, 'x-forwarded-for'),
+    headerValue(socket, 'x-real-ip'),
+    socket.handshake.address,
+  ].map((ip) => ip.replace(/^::ffff:/, ''));
+  return candidates.find((ip) => isIP(ip)) ?? 'unknown';
+}
+
+function accessLocation(socket: Socket): string {
+  const city = headerValue(socket, 'cf-ipcity') || headerValue(socket, 'x-geo-city') || headerValue(socket, 'x-vercel-ip-city');
+  const region = headerValue(socket, 'cf-region') || headerValue(socket, 'x-geo-region');
+  const country = headerValue(socket, 'cf-ipcountry') || headerValue(socket, 'x-geo-country') || headerValue(socket, 'x-vercel-ip-country');
+  return [city, region, country].filter(Boolean).join(' · ') || '未知（代理未提供归属地）';
+}
+
+function logAccess(
+  socket: Socket,
+  action: 'create' | 'join',
+  result: 'success' | 'failed',
+  roomId: string | null,
+  playerName: string,
+  clientInfo: unknown,
+  detail: string | null = null
+): void {
+  const info = clientInfo && typeof clientInfo === 'object' ? clientInfo as Record<string, unknown> : {};
+  const short = (value: unknown, max = 120) => String(value ?? '').trim().slice(0, max);
+  const model = short(info.model, 80) || '未知设备';
+  const platform = short(info.platform, 100) || '未知系统';
+  const mobile = info.mobile === true ? '手机' : info.mobile === false ? '桌面设备' : '设备类型未知';
+  const device = [model, platform, mobile, short(info.screen, 30), short(info.timezone, 60)].filter(Boolean).join(' · ');
+  logRoomAccess({
+    action, result, roomId, playerName: short(playerName, 40), ip: socketIp(socket),
+    location: accessLocation(socket), device,
+    userAgent: headerValue(socket, 'user-agent').slice(0, 500),
+    detail: detail ? short(detail, 240) : null,
+  });
+}
+
+function logBusiness(event: string, room: Room, playerId: string | null, detail?: string): void {
+  const player = playerId ? findPlayer(room, playerId) : undefined;
+  logBusinessEvent(event, room.id, playerId, player?.name ?? null, detail);
+}
+
 io.on('connection', (socket) => {
   log('info', 'socket.connected', { socketId: socket.id, transport: socket.conn.transport.name });
   const data = socket.data as SocketBinding;
 
-  socket.on('room:create', async ({ name, config } = {}) => {
+  socket.on('room:create', async ({ name, config, clientInfo } = {}) => {
     const { room, player } = createRoom(name, config);
+    logAccess(socket, 'create', 'success', room.id, player.name, clientInfo);
+    logBusiness('room.create', room, player.id);
     player.socketId = socket.id;
     player.connected = true;
     socket.join(`room:${room.id}`);
@@ -291,13 +344,16 @@ io.on('connection', (socket) => {
     broadcastState(room, 'created');
   });
 
-  socket.on('room:join', async ({ roomId, name } = {}) => {
+  socket.on('room:join', async ({ roomId, name, clientInfo } = {}) => {
     const result = joinRoom(String(roomId ?? ''), name);
     if ('error' in result) {
+      logAccess(socket, 'join', 'failed', String(roomId ?? '').slice(0, 32) || null, String(name ?? ''), clientInfo, result.error);
       fail(socket.id, result.error);
       return;
     }
     const { room, player } = result;
+    logAccess(socket, 'join', 'success', room.id, player.name, clientInfo);
+    logBusiness('room.join', room, player.id);
     player.socketId = socket.id;
     player.connected = true;
     socket.join(`room:${room.id}`);
@@ -350,10 +406,12 @@ io.on('connection', (socket) => {
     data.roomId = undefined;
     data.playerId = undefined;
     if (!room || !playerId) return;
+    const leavingName = findPlayer(room, playerId)?.name ?? null;
     clearBotTimer(room.id);
     clearTurnTimer(room.id);
     const res = leaveRoom(room, playerId);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusinessEvent('room.leave', room.id, playerId, leavingName);
     socket.leave(`room:${room.id}`);
     if (res.roomGone) return;
     broadcastState(room, 'leave');
@@ -366,6 +424,7 @@ io.on('connection', (socket) => {
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = addBot(room, data.playerId);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusiness('room.bot.add', room, data.playerId);
     broadcastState(room, 'joined');
   });
 
@@ -376,6 +435,7 @@ io.on('connection', (socket) => {
     const res = removePlayer(room, data.playerId, targetId);
     if (!res.ok) return fail(socket.id, res.error);
     const { removed } = res;
+    logBusiness('room.player.remove', room, data.playerId, removed.name);
     if (!removed.isBot && removed.socketId) {
       const target = io.sockets.sockets.get(removed.socketId);
       if (target) {
@@ -395,6 +455,7 @@ io.on('connection', (socket) => {
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = updateProfile(room, data.playerId, payload);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusiness('room.profile.update', room, data.playerId);
     const player = findPlayer(room, data.playerId);
     if (!player) return;
     io.to(`room:${room.id}`).emit('room:profile', {
@@ -409,6 +470,7 @@ io.on('connection', (socket) => {
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = requestSeatSwap(room, data.playerId, targetId);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusiness('room.seat.request', room, data.playerId, targetId ? String(targetId) : '');
     broadcastState(room, 'seat');
   });
 
@@ -417,6 +479,7 @@ io.on('connection', (socket) => {
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = resolveSeatSwap(room, data.playerId, approve === true);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusiness('room.seat.resolve', room, data.playerId, approve === true ? '同意' : '拒绝');
     broadcastState(room, 'seat');
   });
 
@@ -426,6 +489,7 @@ io.on('connection', (socket) => {
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = transferHost(room, data.playerId, targetId);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusiness('room.host.transfer', room, data.playerId, String(targetId ?? ''));
     broadcastState(room, 'host');
   });
 
@@ -435,6 +499,7 @@ io.on('connection', (socket) => {
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = hostSwapSeats(room, data.playerId, aId, bId);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusiness('room.seat.swap', room, data.playerId, `${String(aId ?? '')} ↔ ${String(bId ?? '')}`);
     broadcastState(room, 'seat');
   });
 
@@ -443,6 +508,7 @@ io.on('connection', (socket) => {
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = setConfig(room, data.playerId, config);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusiness('room.config.update', room, data.playerId);
     broadcastState(room, 'created');
   });
 
@@ -451,6 +517,7 @@ io.on('connection', (socket) => {
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = startGame(room, data.playerId);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusiness('game.start', room, data.playerId);
     broadcastState(room, 'start');
   });
 
@@ -459,6 +526,7 @@ io.on('connection', (socket) => {
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = applyAction(room, data.playerId, type);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusiness(`game.${String(type ?? 'unknown')}`, room, data.playerId);
     if (res.ended) {
       broadcastState(room, 'pass');
       broadcastResult(room);
@@ -472,6 +540,7 @@ io.on('connection', (socket) => {
     const room = data.roomId ? findRoom(data.roomId) : undefined;
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     if (!markLooked(room, data.playerId)) return;
+    logBusiness('game.look', room, data.playerId);
     broadcastState(room, 'look');
   });
 
@@ -481,6 +550,7 @@ io.on('connection', (socket) => {
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = nextRound(room, data.playerId);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusiness('game.next', room, data.playerId);
     broadcastState(room, 'next');
   });
 
@@ -489,6 +559,7 @@ io.on('connection', (socket) => {
     if (!room || !data.playerId) return fail(socket.id, '先进入房间');
     const res = backToLobby(room, data.playerId);
     if (!res.ok) return fail(socket.id, res.error);
+    logBusiness('game.lobby', room, data.playerId);
     broadcastState(room, 'next');
   });
 

@@ -228,7 +228,7 @@ export interface ResultPayload {
 }
 
 export const DEFAULT_CONFIG: GameConfig = {
-  base: 0.5,
+  base: 1,
   multipliers: [6],
   swapHandUnits: 1,
   swapCommunityUnits: 2,
