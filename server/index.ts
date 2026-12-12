@@ -59,6 +59,25 @@ const io = new Server(server, {
   pingTimeout: 20000,
 });
 
+function log(level: 'info' | 'warn' | 'error', event: string, details: Record<string, unknown> = {}): void {
+  console[level](JSON.stringify({ at: new Date().toISOString(), level, event, ...details }));
+}
+
+app.use((req, res, next) => {
+  const startedAt = Date.now();
+  res.on('finish', () => {
+    if (res.statusCode >= 400) {
+      log('warn', 'http.request.failed', {
+        method: req.method,
+        path: req.path,
+        status: res.statusCode,
+        durationMs: Date.now() - startedAt,
+      });
+    }
+  });
+  next();
+});
+
 const clientDir = path.resolve(__dirname, '../dist-client');
 
 app.get('/healthz', (_req, res) => {
@@ -250,6 +269,7 @@ interface SocketBinding {
 }
 
 io.on('connection', (socket) => {
+  log('info', 'socket.connected', { socketId: socket.id, transport: socket.conn.transport.name });
   const data = socket.data as SocketBinding;
 
   socket.on('room:create', async ({ name, config } = {}) => {
@@ -485,7 +505,8 @@ io.on('connection', (socket) => {
     if (typeof cb === 'function') cb(room ? room.chat : []);
   });
 
-  socket.on('disconnect', () => {
+  socket.on('disconnect', (reason) => {
+    log('info', 'socket.disconnected', { socketId: socket.id, roomId: data.roomId ?? null, reason });
     const room = data.roomId ? findRoom(data.roomId) : undefined;
     if (!room || !data.playerId) return;
     const player = findPlayer(room, data.playerId);
@@ -498,6 +519,22 @@ io.on('connection', (socket) => {
 
 setInterval(() => sweepRooms(), 30 * 60 * 1000).unref();
 
+app.use((error: Error, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  log('error', 'http.request.error', {
+    method: req.method,
+    path: req.path,
+    message: error.message,
+    stack: error.stack,
+  });
+  if (res.headersSent) return next(error);
+  res.status(500).json({ error: '服务器内部错误' });
+});
+
 server.listen(PORT, HOST, () => {
-  console.log(`梦幻炸金花 · http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  log('info', 'server.listening', {
+    host: HOST,
+    port: PORT,
+    node: process.version,
+    environment: process.env.NODE_ENV || 'development',
+  });
 });

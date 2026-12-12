@@ -304,13 +304,22 @@ function newPlayer(name: string, isBot = false): ServerPlayer {
 }
 
 /** 入座拿最小的空号；别人离席只是空出号，不会让谁重排 */
-function takeSeat(room: Room, player: ServerPlayer): void {
+function takeSeat(room: Room, player: ServerPlayer): boolean {
   for (let n = 1; n <= MAX_PLAYERS; n += 1) {
     if (!room.players.some((p) => p.seat === n)) {
       player.seat = n;
-      return;
+      return true;
     }
   }
+  return false;
+}
+
+/** 下一局开始前，让等待中的观战者按顺序补上空座。 */
+function seatWaitingPlayers(room: Room): void {
+  for (const player of room.players) {
+    if (player.spectating && takeSeat(room, player)) player.spectating = false;
+  }
+  sortBySeat(room);
 }
 
 /** 座次数组按座位号排好，发牌与说话顺序即顺时针 */
@@ -327,7 +336,7 @@ export function findPlayer(room: Room, playerId: string): ServerPlayer | undefin
 }
 
 function activePlayers(room: Room): ServerPlayer[] {
-  return room.players.filter((p) => !p.spectating);
+  return room.players.filter((p) => !p.spectating && p.seat > 0);
 }
 
 export function createRoom(
@@ -365,7 +374,7 @@ export function createRoom(
 export function addBot(room: Room, playerId: string): StartResult {
   if (room.phase !== 'lobby') return { ok: false, error: '开局后不能再加机器人' };
   if (playerId !== room.hostId) return { ok: false, error: '只有建房的人能加机器人' };
-  if (room.players.length >= MAX_PLAYERS) return { ok: false, error: '房间满了' };
+  if (activePlayers(room).length >= MAX_PLAYERS) return { ok: false, error: '房间满了' };
   // 机器人名也按顺位补：减掉中间的 Bot2 后，下一个加回来的就叫 Bot2
   let n = 1;
   while (room.players.some((p) => p.name === `Bot${n}`)) n += 1;
@@ -480,11 +489,11 @@ export function joinRoom(
   const room = findRoom(roomId);
   if (!room) return { error: '房间不存在，检查房间号' };
   const spectating = room.phase !== 'lobby';
-  if (!spectating && room.players.length >= MAX_PLAYERS) return { error: '房间满了' };
+  if (!spectating && activePlayers(room).length >= MAX_PLAYERS) return { error: '房间满了' };
   const player = newPlayer(rawName as string);
   player.name = uniqueName(room, player.name);
   player.spectating = spectating;
-  takeSeat(room, player);
+  if (!spectating) takeSeat(room, player);
   room.players.push(player);
   sortBySeat(room);
   room.lastActivity = Date.now();
@@ -559,17 +568,17 @@ function deal(room: Room): void {
     p.swapHandCount = 0;
     p.swapCommunityCount = 0;
     p.drinks = 0;
-    p.spectating = false;
   });
+  const active = activePlayers(room);
   // 从发牌者下家开始，一人一张手牌
-  const start = room.players.findIndex((p) => p.id === room.dealerId);
-  for (let k = 1; k <= room.players.length; k += 1) {
-    const p = room.players[(start + k) % room.players.length];
+  const start = active.findIndex((p) => p.id === room.dealerId);
+  for (let k = 1; k <= active.length; k += 1) {
+    const p = active[(start + k) % active.length];
     p.holeCard = room.deck.draw();
   }
   // 最后一张明牌底牌
   room.communityCard = room.deck.draw();
-  room.currentPlayerId = room.players[(start + 1) % room.players.length].id;
+  room.currentPlayerId = active[(start + 1) % active.length].id;
   room.phase = 'playing';
   room.round += 1;
   room.lastActivity = Date.now();
@@ -619,7 +628,8 @@ export function addChat(room: Room, playerId: string, rawText: unknown): ChatMsg
 export function startGame(room: Room, playerId: string): StartResult {
   if (room.phase !== 'lobby') return { ok: false, error: '已经开过牌了' };
   if (playerId !== room.hostId) return { ok: false, error: '由建房的人发首局' };
-  if (room.players.length < 2) return { ok: false, error: '至少 2 人才能发牌' };
+  seatWaitingPlayers(room);
+  if (activePlayers(room).length < 2) return { ok: false, error: '至少 2 人才能发牌' };
   // 首局由建房者发牌；回到大厅后沿用上局最小者
   if (room.round === 0) room.dealerId = room.hostId;
   room.pendingSeat = null;
@@ -835,6 +845,7 @@ export function nextRound(room: Room, playerId: string): StartResult {
   if (playerId !== room.hostId) return { ok: false, error: '由房主发下一局' };
   room.dealerId = computeResult(room).nextDealerId;
   room.lastActivity = Date.now();
+  seatWaitingPlayers(room);
   deal(room);
   return { ok: true };
 }
@@ -847,12 +858,8 @@ export function backToLobby(room: Room, playerId: string): StartResult {
   room.dealerId = computeResult(room).nextDealerId;
   room.phase = 'lobby';
   room.pendingSeat = null;
-  // 中途进来观战的人，回大厅后即入座
-  room.players.forEach((p) => {
-    p.spectating = false;
-    if (!p.seat) takeSeat(room, p);
-  });
-  sortBySeat(room);
+  // 有空座的观战者入座；满员时继续等待，不参与牌局。
+  seatWaitingPlayers(room);
   room.lastActivity = Date.now();
   return { ok: true };
 }
@@ -875,7 +882,7 @@ export function buildState(room: Room, viewerId: string, reason: StateReason): S
     communityCard: room.communityCard,
     myHand: me?.holeCard ?? null,
     spectating: me?.spectating ?? false,
-    canStart: viewerId === room.hostId && room.phase === 'lobby' && room.players.length >= 2,
+    canStart: viewerId === room.hostId && room.phase === 'lobby' && activePlayers(room).length >= 2,
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,

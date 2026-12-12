@@ -87,7 +87,7 @@ const canView = computed(
 );
 
 const turnText = computed(() => {
-  if (S.spectating) return '观战中 · 下一局正常入座';
+  if (S.spectating) return '观战中 · 有空座时入座';
   if (dealing.value) return '发牌中…';
   if (busy.value === 'swapCommunity') return '换底牌…';
   if (isMyTurn()) {
@@ -135,10 +135,14 @@ const seatMeta = (p: { drinks: number; swapHandCount: number; swapCommunityCount
 };
 
 /** 围桌第一视角：自己固定在下方正中，其余按顺时针绕椭圆依次而坐 */
-const seatMeIndex = computed(() => Math.max(0, S.players.findIndex((p) => p.id === S.playerId)));
+const seatedPlayers = computed(() => S.players.filter((p) => p.seat > 0));
+const seatMeIndex = computed(() => {
+  const index = seatedPlayers.value.findIndex((p) => p.id === S.playerId);
+  return index >= 0 ? index : seatedPlayers.value.length;
+});
 /** 座位圈不画自己：自己就是最下面那块操作区 */
 const ringSeats = computed(() =>
-  S.players.map((p, i) => ({ p, i })).filter(({ p }) => p.id !== S.playerId)
+  seatedPlayers.value.map((p, i) => ({ p, i })).filter(({ p }) => p.id !== S.playerId)
 );
 const myself = computed(() => playerById(S.playerId));
 /** 自己有没有看牌：公开状态，由服务端广播 */
@@ -796,7 +800,7 @@ onBeforeUnmount(() => {
         :key="p.id"
         :data-id="p.id"
         class="seat"
-        :style="[seatStyle(i, S.players.length, seatMeIndex, 8), bubbles[p.id] ? { zIndex: 30 } : null]"
+        :style="[seatStyle(i, seatedPlayers.length + (S.spectating ? 1 : 0), seatMeIndex, 8), bubbles[p.id] ? { zIndex: 30 } : null]"
         :class="{
           'is-turn': p.id === S.currentPlayerId && S.phase === 'playing',
           'is-passed': p.passed,

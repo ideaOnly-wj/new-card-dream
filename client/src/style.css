@@ -3152,7 +3152,7 @@ body {
 .admin__filters input, .admin__filters select { min-width: 0; flex: 1; height: 40px; padding: 0 10px; border: 1px solid rgba(232, 193, 105, .22); border-radius: 10px; background: var(--felt-card); color: var(--ink); font: inherit; font-size: 12px; }
 .admin__pagination { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: 12px; }
 .admin__empty { margin: 30px 0; font-size: 13px; color: var(--muted); text-align: center; }
-.admin__room { border: 1px solid rgba(232, 193, 105, .22); border-radius: 14px; background: var(--felt-card); overflow: hidden; }
+.admin__room { flex: none; border: 1px solid rgba(232, 193, 105, .22); border-radius: 14px; background: var(--felt-card); overflow: hidden; }
 .admin__roomhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; cursor: pointer; }
 .admin__roomtitle { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .admin__roomtitle > b { font-size: 16px; color: var(--ink); font-variant-numeric: tabular-nums; }
