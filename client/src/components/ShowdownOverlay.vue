@@ -14,6 +14,8 @@ const stage = ref<'intro' | 'reveal' | 'compare' | 'verdict'>('intro');
 const index = ref(0);
 
 let advance: (() => void) | null = null;
+let lastTapAt = 0;
+let skipped = false;
 
 /** 开牌等待：快速模式提速，点击屏幕只推进当前一步，不跳过任何一人的亮牌 */
 function waitStep(ms: number): Promise<void> {
@@ -30,7 +32,23 @@ function waitStep(ms: number): Promise<void> {
 }
 
 function tapNext(): void {
+  const now = Date.now();
+  if (skipped || !advance || now - lastTapAt < 300) return;
+  lastTapAt = now;
   advance?.();
+}
+
+function skipAll(): void {
+  if (skipped) return;
+  skipped = true;
+  lastTapAt = Date.now();
+  advance?.();
+}
+
+async function finishSkipped(): Promise<void> {
+  const tapCooldown = 420 - (Date.now() - lastTapAt);
+  if (tapCooldown > 0) await new Promise<void>((resolve) => window.setTimeout(resolve, tapCooldown));
+  emit('done');
 }
 
 const rowById = computed(() => new Map(props.result.rows.map((r) => [r.playerId, r])));
@@ -93,6 +111,7 @@ onMounted(async () => {
     return;
   }
   await waitStep(900);
+  if (skipped) return finishSkipped();
   stage.value = 'reveal';
   for (let i = 0; i < revealIds.value.length; i += 1) {
     index.value = i;
@@ -102,15 +121,17 @@ onMounted(async () => {
       haptic([16, 40, 16]);
     } else if (revealIds.value[i] === S.playerId) haptic(10);
     await waitStep(1050);
+    if (skipped) return finishSkipped();
   }
   stage.value = 'compare';
   Sound.lock();
   await waitStep(1000);
+  if (skipped) return finishSkipped();
   stage.value = 'verdict';
   Sound.gong();
   haptic(mins.value.some((m) => m.playerId === S.playerId) ? [30, 60, 30] : 20);
   await waitStep(2200);
-  emit('done');
+  await finishSkipped();
 });
 </script>
 
@@ -121,7 +142,7 @@ onMounted(async () => {
     role="dialog"
     aria-modal="true"
     aria-label="开牌"
-    @click="tapNext"
+    @click.stop="tapNext"
   >
     <div class="overlay__scrim overlay__scrim--solid"></div>
     <header class="showdown__top">
@@ -183,6 +204,9 @@ onMounted(async () => {
     </div>
 
     <p class="showdown__ticker">{{ ticker }}</p>
-    <p class="showdown__skip">点击屏幕继续</p>
+    <div class="showdown__controls">
+      <button type="button" class="showdown__skip-button" @click.stop="skipAll">一键跳过</button>
+      <p class="showdown__skip">点击屏幕逐步继续</p>
+    </div>
   </div>
 </template>

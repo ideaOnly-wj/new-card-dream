@@ -11,10 +11,14 @@ const res = computed(() => S.result);
 const logOpen = ref(false);
 const detailOpen = ref(false);
 
-const nextDealerName = computed(() => {
-  const id = res.value?.nextDealerId;
-  if (!id) return '';
-  return S.players.find((p) => p.id === id)?.name ?? '';
+const nextStarterName = computed(() => {
+  const result = res.value;
+  if (!result?.nextDealerId) return '';
+  const dealerIndex = result.order.indexOf(result.nextDealerId);
+  const id = dealerIndex >= 0 && result.order.length
+    ? result.order[(dealerIndex + 1) % result.order.length]
+    : result.nextDealerId;
+  return S.players.find((p) => p.id === id)?.name ?? result.rows.find((p) => p.playerId === id)?.name ?? '';
 });
 
 const isHost = computed(() => Boolean(S.playerId) && S.hostId === S.playerId);
@@ -90,7 +94,7 @@ function breakdown(r: ResultRow): string {
           :key="r.playerId"
           class="seat seat--result"
           :class="{ 'is-me': r.playerId === S.playerId, 'is-min': r.isMin }"
-          :style="seatStyle(i, seatRows.length, meIndex, 8)"
+          :style="seatStyle(i, seatRows.length, meIndex)"
         >
           <span class="seat__main">
             <span class="seat__order">{{ r.seat }}</span>
@@ -147,7 +151,7 @@ function breakdown(r: ResultRow): string {
     </ul>
 
     <div class="result__foot">
-      <p class="result__next">下一局由 <b>{{ nextDealerName }}</b> 发牌</p>
+      <p class="result__next">下一局从 <b>{{ nextStarterName }}</b> 开始发牌</p>
       <button class="btn btn--primary btn--block" :disabled="!isHost" @click="nextRound">
         {{ nextText }}
       </button>

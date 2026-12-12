@@ -53,6 +53,7 @@ const commTension = ref(false);
 
 const viewerOpen = ref(false);
 const logOpen = ref(false);
+const selectedPlayer = ref<(typeof S.players)[number] | null>(null);
 /** 手牌是否翻到牌面（点击切换）；翻牌不动长按速览那套 */
 const handFlipped = ref(false);
 /** 换手牌的新牌飞行中：落地前不亮「闷牌」 */
@@ -103,7 +104,7 @@ const isLastPass = computed(() => S.passStreak + 1 >= playingCount.value);
 const passHint = computed(() => (isLastPass.value ? '最后一过 · 开牌' : '不喝'));
 
 const badgeText = computed(() => {
-  if (dealing.value) return '发牌中';
+  if (dealing.value) return '';
   // 换手牌的新牌还在飞，先别报「闷牌」，落地再说
   if (handSwapping.value) return '';
   return myLooked.value ? '已看' : '闷牌';
@@ -163,12 +164,22 @@ const myNight = computed(() => S.nightCups[S.playerId] ?? 0);
 const drinkPops = ref<Record<string, string>>({});
 const popTimers = new Map<string, number>();
 const prevDrinks = new Map<string, number>();
+const prevSwapCounts = new Map<string, { hand: number; community: number }>();
 
 function syncDrinks(force = false): void {
   for (const p of S.players) {
     const prev = prevDrinks.get(p.id);
+    const swaps = prevSwapCounts.get(p.id);
+    const swapped = Boolean(swaps && (p.swapHandCount > swaps.hand || p.swapCommunityCount > swaps.community));
     prevDrinks.set(p.id, p.drinks);
-    if (force || prev === undefined || p.drinks <= prev) continue;
+    prevSwapCounts.set(p.id, { hand: p.swapHandCount, community: p.swapCommunityCount });
+    if (swapped) {
+      clearTimeout(popTimers.get(p.id));
+      const next = { ...drinkPops.value };
+      delete next[p.id];
+      drinkPops.value = next;
+    }
+    if (force || prev === undefined || p.drinks <= prev || swapped) continue;
     drinkPops.value = { ...drinkPops.value, [p.id]: `+${cups(p.drinks - prev)} 杯` };
     clearTimeout(popTimers.get(p.id));
     popTimers.set(
@@ -181,7 +192,10 @@ function syncDrinks(force = false): void {
     );
   }
   for (const id of [...prevDrinks.keys()]) {
-    if (!S.players.some((p) => p.id === id)) prevDrinks.delete(id);
+    if (!S.players.some((p) => p.id === id)) {
+      prevDrinks.delete(id);
+      prevSwapCounts.delete(id);
+    }
   }
 }
 
@@ -382,11 +396,20 @@ function flyGhost(from: Box, to: Box, duration = 440, spin = -8) {
   const dx = centerOf(from).x - centerOf(to).x;
   const dy = centerOf(from).y - centerOf(to).y;
   const scale = from.w / Math.max(to.w, 1);
+  const arc = Math.min(44, Math.max(18, Math.hypot(dx, dy) * 0.1));
   fxLayerEl.value?.appendChild(ghost);
   const anim = ghost.animate(
     [
-      { transform: `translate(${dx}px, ${dy}px) rotate(${spin}deg) scale(${scale})`, opacity: 0.92 },
-      { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1 },
+      {
+        transform: `translate(${dx}px, ${dy}px) rotate(${spin}deg) rotateX(-18deg) scale(${scale})`,
+        opacity: 0.92,
+      },
+      {
+        transform: `translate(${dx * 0.52}px, ${dy * 0.52 - arc}px) rotate(${spin * 0.45}deg) rotateX(12deg) scale(${Math.sqrt(scale)})`,
+        opacity: 1,
+        offset: 0.56,
+      },
+      { transform: 'translate(0, 0) rotate(0deg) rotateX(0deg) scale(1)', opacity: 1 },
     ],
     { duration, easing: 'cubic-bezier(.2, .85, .25, 1)', fill: 'both' }
   );
@@ -769,6 +792,7 @@ onBeforeUnmount(() => {
       <span>房间 <b>{{ S.roomId }}</b></span>
       <span class="tabletop__tools">
         <button type="button" class="soundbtn" aria-label="怎么玩" @click="S.rulesOpen = true">?</button>
+        <button type="button" class="sidebtn" @click="logOpen = true">记录</button>
         <button type="button" class="cornerbtn" @click="askLeave">离开</button>
       </span>
     </header>
@@ -791,8 +815,6 @@ onBeforeUnmount(() => {
       <span class="tabletop__meta">每份 <b>{{ cups(S.config.base) }}</b> 杯</span>
     </p>
 
-    <button type="button" class="sidebtn" @click="logOpen = true">记录</button>
-
     <div class="table-felt" ref="feltEl">
     <ul class="seats seats--tight">
       <li
@@ -800,7 +822,7 @@ onBeforeUnmount(() => {
         :key="p.id"
         :data-id="p.id"
         class="seat"
-        :style="[seatStyle(i, seatedPlayers.length + (S.spectating ? 1 : 0), seatMeIndex, 8), bubbles[p.id] ? { zIndex: 30 } : null]"
+        :style="seatStyle(i, seatedPlayers.length + (S.spectating ? 1 : 0), seatMeIndex, seatedPlayers.length, 56, true)"
         :class="{
           'is-turn': p.id === S.currentPlayerId && S.phase === 'playing',
           'is-passed': p.passed,
@@ -808,9 +830,14 @@ onBeforeUnmount(() => {
           'is-offline': !p.connected,
           'is-dealt': landingIds.includes(p.id),
         }"
+        role="button"
+        tabindex="0"
+        :aria-label="`查看${p.name}的玩家详情`"
+        @click="selectedPlayer = p"
+        @keydown.enter.prevent="selectedPlayer = p"
+        @keydown.space.prevent="selectedPlayer = p"
       >
         <span class="seat__main">
-          <span class="seat__order">{{ p.seat }}</span>
           <span class="seat__avatar" aria-hidden="true">{{ animalOf(p.id) }}</span>
           <span class="seat__cardwrap">
             <PlayingCard
@@ -822,16 +849,22 @@ onBeforeUnmount(() => {
                 land: landingIds.includes(p.id),
               }"
             />
-            <span v-if="p.passed" class="seat__pass">过</span>
+            <span
+              v-if="S.phase === 'playing' && !p.spectating && !dealing"
+              class="sleeve__badge seat__cardlook"
+              :class="{ 'is-on': p.looked }"
+              :title="p.looked ? '已看牌' : '闷牌 · 还没看'"
+            ><i></i>{{ p.looked ? '已看' : '闷牌' }}</span>
           </span>
         </span>
         <span class="seat__meta">
-          <span class="seat__name" :title="p.name">{{ p.name }}<i v-if="p.isBot" class="seat__bot">AI</i><i
-            v-if="S.phase === 'playing' && !p.spectating"
-            class="seat__look"
-            :class="{ 'is-on': p.looked }"
-            :title="p.looked ? '已看牌' : '闷牌 · 还没看'"
-          >{{ p.looked ? '看' : '闷' }}</i></span>
+          <span class="seat__name">
+            <span class="seat__label" :title="p.name">{{ p.name }}<i v-if="p.isBot" class="seat__bot">AI</i></span>
+          </span>
+          <span
+            v-if="p.id === S.currentPlayerId && S.phase === 'playing'"
+            class="seat__badge seat__badge--turn"
+          >说话中</span>
           <span class="seat__drink">{{ seatMeta(p) }}</span>
         </span>
         <span v-if="drinkPops[p.id]" class="seat__pop">{{ drinkPops[p.id] }}</span>
@@ -843,12 +876,8 @@ onBeforeUnmount(() => {
             :class="b.kind === 'chat' ? bubbleClass(p.bubble) : 'bubble--event'"
           >{{ b.text }}</span>
         </span>
-        <span
-          v-if="p.id === S.currentPlayerId && S.phase === 'playing'"
-          class="seat__badge seat__badge--turn"
-        >说话中</span>
-        <span v-else-if="p.id === S.dealerId" class="seat__badge">发牌</span>
-        <span v-else-if="p.spectating" class="seat__badge">观战</span>
+        <span v-if="p.id !== S.currentPlayerId && p.id === S.dealerId && dealing" class="seat__badge">发牌中</span>
+        <span v-else-if="p.id !== S.currentPlayerId && p.spectating" class="seat__badge">观战</span>
       </li>
     </ul>
 
@@ -886,7 +915,6 @@ onBeforeUnmount(() => {
       </span>
       <!-- 自己这一座就在最下面：座位号、头像、杯数，和座位圈里其他人一致 -->
       <div class="me" :class="{ 'has-drink': myDrinks > 0 }">
-        <span class="seat__order">{{ myself?.seat }}</span>
         <button
           type="button"
           class="seat__avatar me__avatar"
@@ -896,14 +924,9 @@ onBeforeUnmount(() => {
           {{ animalOf(S.playerId) }}
         </button>
         <span class="me__who">
-          <span class="seat__name">{{ myself?.name }}<i
-            v-if="S.phase === 'playing' && !S.spectating"
-            class="seat__look"
-            :class="{ 'is-on': myLooked }"
-            :title="myLooked ? '已看牌' : '闷牌 · 还没看'"
-          >{{ myLooked ? '看' : '闷' }}</i></span>
+          <span class="seat__name"><span class="seat__label" :title="myself?.name">{{ myself?.name }}</span></span>
           <span class="seat__drink">
-            本轮 {{ cups(myDrinks) }} 杯 · 今晚 {{ cups(myNight) }} 杯<template v-if="myself?.passed"> · 已过</template><template v-if="S.dealerId === S.playerId"> · 发牌</template>
+            本轮 {{ cups(myDrinks) }} 杯 · 今晚 {{ cups(myNight) }} 杯<template v-if="myself?.passed"> · 已过</template><template v-if="S.dealerId === S.playerId && dealing"> · 发牌中</template>
           </span>
         </span>
         <span v-if="drinkPops[S.playerId]" class="seat__pop">{{ drinkPops[S.playerId] }}</span>
@@ -1011,6 +1034,25 @@ onBeforeUnmount(() => {
     </footer>
 
     <CardViewer v-if="viewerOpen" :card="S.myHand" @close="closeViewer" />
+    <div v-if="selectedPlayer" class="overlay player-detail is-on" role="dialog" aria-modal="true" aria-label="玩家详情">
+      <div class="overlay__scrim" @click="selectedPlayer = null"></div>
+      <section class="player-detail__panel">
+        <button type="button" class="overlay__close" aria-label="关闭玩家详情" @click="selectedPlayer = null">×</button>
+        <p class="overlay__eyebrow">玩家详情 · 座位 {{ selectedPlayer.seat || '观战' }}</p>
+        <div class="player-detail__identity">
+          <span class="seat__avatar">{{ animalOf(selectedPlayer.id) }}</span>
+          <h2>{{ selectedPlayer.name }}<small v-if="selectedPlayer.isBot">AI</small></h2>
+        </div>
+        <dl class="player-detail__stats">
+          <div><dt>状态</dt><dd>{{ selectedPlayer.spectating ? '观战中' : selectedPlayer.passed ? '已过' : '游戏中' }}</dd></div>
+          <div><dt>连接</dt><dd>{{ selectedPlayer.connected ? '在线' : '重连中' }}</dd></div>
+          <div><dt>手牌</dt><dd>{{ selectedPlayer.looked ? '已看牌' : '闷牌' }}</dd></div>
+          <div><dt>本轮喝酒</dt><dd>{{ cups(selectedPlayer.drinks) }} 杯</dd></div>
+          <div><dt>换手牌</dt><dd>{{ selectedPlayer.swapHandCount }} 次</dd></div>
+          <div><dt>换底牌</dt><dd>{{ selectedPlayer.swapCommunityCount }} 次</dd></div>
+        </dl>
+      </section>
+    </div>
     <SwapLogOverlay v-if="logOpen" @close="logOpen = false" />
     <ChatSheet v-if="chatOpen" @close="chatOpen = false" />
     <div ref="fxLayerEl" class="fx-layer"></div>

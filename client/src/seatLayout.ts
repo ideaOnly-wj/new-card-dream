@@ -1,9 +1,16 @@
-/**
- * 围桌第一视角：自己固定在下方正中，其余按顺时针绕椭圆依次而坐。
- * 卡片宽度按相邻座位的弦长随容器收窄，保证 8 人在窄屏上也不重叠。
- * sizeTotal 用来固定卡片尺寸（局内统一按 8 人桌的大小显示）。
- */
-const RY = 38; // 纵向半径：再大顶排会顶出绒布上沿
+/** Fixed chair positions around an oval table; the center stays clear for the cards. */
+const SEATS: Record<number, [number, number][]> = {
+  1: [[50, 88]],
+  2: [[50, 88], [50, 12]],
+  3: [[50, 88], [29, 19], [71, 19]],
+  4: [[50, 88], [18, 50], [50, 12], [82, 50]],
+  5: [[50, 88], [18, 75], [18, 25], [82, 25], [82, 75]],
+  6: [[50, 88], [15, 72], [15, 28], [50, 12], [85, 28], [85, 72]],
+  7: [[50, 88], [14, 85], [14, 50], [14, 15], [86, 15], [86, 50], [86, 85]],
+  8: [[50, 88], [13, 85], [13, 50], [13, 15], [50, 12], [87, 15], [87, 50], [87, 85]],
+  // A spectator has no physical seat, so all eight players use this full ring.
+  9: [[13, 85], [13, 62], [13, 38], [13, 15], [87, 15], [87, 38], [87, 62], [87, 85]],
+};
 
 export function seatLayout(
   i: number,
@@ -11,25 +18,43 @@ export function seatLayout(
   meIndex: number,
   feltWidth = 358,
   baseWidth = 124,
-  sizeTotal = total
+  sizeTotal = total,
+  topInset = 26,
+  round = false,
+  feltHeight = feltWidth
 ) {
-  const n = total || 1;
-  const rad = ((90 + ((i - meIndex) * 360) / n) * Math.PI) / 180;
-  // n=1 时 sin(π/n) 退化成 0，卡片会被压到最小宽度
-  const size = sizeTotal || n;
-  const chord = 0.62 * feltWidth * Math.sin(Math.PI / Math.max(size, 2));
+  const count = Math.max(1, Math.min(total, 9));
+  const offset = ((i - meIndex) % count + count) % count;
+  if (round) {
+    let radius = Math.max(40, Math.min(feltWidth * 0.43, feltHeight * 0.43, feltWidth / 2 - 6, feltHeight / 2 - 36));
+    let chord = 2 * radius * Math.sin(Math.PI / count);
+    let width = Math.max(58, Math.min(baseWidth, Math.floor(chord * 0.82)));
+    radius = Math.max(40, Math.min(radius, feltWidth / 2 - width / 2 - 6));
+    const angle = Math.PI / 2 + (offset * Math.PI * 2) / count;
+    chord = 2 * radius * Math.sin(Math.PI / count);
+    width = Math.max(58, Math.min(baseWidth, Math.floor(chord * 0.82)));
+    const left = 50 + (Math.cos(angle) * radius * 100) / feltWidth;
+    const top = 50 + (Math.sin(angle) * radius * 100) / feltHeight;
+    return {
+      left: `clamp(${Math.ceil(width / 2)}px, ${left}%, calc(100% - ${Math.ceil(width / 2)}px))`,
+      top: `${top}%`,
+      zIndex: String(Math.round(10 + Math.sin(angle) * 8)),
+      width: `${width}px`,
+    };
+  }
+  const position = count === 9 ? offset - 1 : offset;
+  const [left = 50, top = 50] = SEATS[count][position] ?? [];
+  // Keep the current 8-player sizing when requested; otherwise let small
+  // tables breathe while still shrinking before neighboring seats collide.
+  const size = Math.max(2, sizeTotal || count);
+  const chord = 0.62 * feltWidth * Math.sin(Math.PI / size);
   const width = Math.max(64, Math.min(baseWidth, Math.round(chord) - 8));
-  // 横向半径按卡片半宽收到 49%：窄卡（7-8 人）也能摊开，且始终留在绒布左右边内
-  const rx = 49 - (width / feltWidth) * 50;
-  // 纯椭圆 45° 处只有 0.707 半径，8 人时斜向两座会贴住；开方把斜向座位推向四角
-  const sy = Math.sign(Math.sin(rad)) * Math.sqrt(Math.abs(Math.sin(rad)));
+
+  const halfWidth = Math.ceil(width / 2);
   return {
-    left: `${50 + rx * Math.cos(rad)}%`,
-    top: `${50 + RY * sy}%`,
-    // 越靠下的座位层级越高，重叠时也不挡按钮（须低于弹层 z-index 40）
-    // 上限压到 20，给「有气泡的座位」留出抬升到 30 的空间
-    // 不能给负数：负层级会画到 .seats 后面，上半圈的 ⇄/× 就点不到了
-    zIndex: String(Math.max(1, 1 + Math.round((RY * sy) / 2))),
+    left: `clamp(${halfWidth}px, ${left}%, calc(100% - ${halfWidth}px))`,
+    top: `clamp(${topInset}px, ${top}%, calc(100% - ${topInset}px))`,
+    zIndex: String(Math.max(1, Math.min(20, Math.round(top / 5)))),
     width: `${width}px`,
   };
 }
